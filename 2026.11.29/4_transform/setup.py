@@ -26,6 +26,7 @@ setup(
         'console_scripts': [
                 'tf_dynamic = 4_transform.tf_dynamic:main',
                 'tf_listener = 4_transform.tf_listener:main',
+                'tf_mapping = 4_transform.tf_mapping:main',
                 'tf_static = 4_transform.tf_static:main',
         ],
     },

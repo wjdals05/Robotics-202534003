@@ -1,62 +1,123 @@
-import rclpy
-from rclpy.node import Node
-from tf2_geometry_msgs import PointStamped
-from geometry_msgs.msg import TransformStamped
-import tf2_ros
+"""Transform LaserScan returns into a common TF frame for the mapping lab."""
+
+from collections import deque
 import math
 
+from geometry_msgs.msg import Point, PointStamped
+import rclpy
+from rclpy.duration import Duration
+from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
+from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
+from rclpy.time import Time
+from sensor_msgs.msg import LaserScan
+from tf2_geometry_msgs import do_transform_point
+import tf2_ros
+from visualization_msgs.msg import Marker, MarkerArray
 
-class TFListener(Node):
+
+class TFMapping(Node):
+    """Print transformed scan points and optionally accumulate them for RViz."""
+
     def __init__(self):
-        super().__init__('tf_listener')
+        super().__init__('tf_mapping')
+        self.target_frame = self.declare_parameter('target_frame', 'hello_odom').value
+        self.log_points = self.declare_parameter('log_points', True).value
+        show_markers = self.declare_parameter('publish_markers', True).value
 
-        self.tf_buffer = tf2_ros.Buffer()
+        self.tf_buffer = tf2_ros.Buffer(node=self)
         self.tf_listener = tf2_ros.TransformListener(self.tf_buffer, self)
+        self.points = deque(maxlen=2000)
+        self.marker_pub = None
+        if show_markers:
+            self.marker_pub = self.create_publisher(MarkerArray, '/lidar_points', 10)
+        self.sub = self.create_subscription(
+            LaserScan, '/scan', self.scan_callback, qos_profile_sensor_data
+        )
 
-        self.timer = self.create_timer(0.5, self.lookup_tf)
-
-    def lookup_tf(self):
-        point = PointStamped()
-        point.header.frame_id = 'hello_base_link'
-        point.header.frame_id = 'hello_laser'
-        point.header.frame_id = 'hello_base_link'
-        point.header.stamp = rclpy.time.Time()
-        point.point.x = 0.0
-        point.point.y = 0.0
-        point.point.z = 0.0
+    def scan_callback(self, msg: LaserScan):
+        """Use one transform for the scan and keep the original beam indices."""
+        if not msg.header.frame_id:
+            self.get_logger().warning('/scan has no frame_id', throttle_duration_sec=2.0)
+            return
 
         try:
-            transformed = self.tf_buffer.transform(point, 'hello_laser')
-            transformed = self.tf_buffer.transform(point, 'hello_base_link')
-            transformed = self.tf_buffer.transform(point, 'hello_odom')
+            transform = self.tf_buffer.lookup_transform(
+                self.target_frame,
+                msg.header.frame_id,
+                Time.from_msg(msg.header.stamp),
+                timeout=Duration(seconds=0.1),
+            )
+        except tf2_ros.TransformException as exc:
+            self.get_logger().warning(f'TF not ready: {exc}', throttle_duration_sec=2.0)
+            return
 
-            self.get_logger().info(f"TF point: x={transformed.point.x:.2f}, y={transformed.point.y:.2f}, z={transformed.point.z:.2f}")
+        point = PointStamped()
+        point.header = msg.header
+        coordinates = []
+        valid_points = 0
+        for i, distance in enumerate(msg.ranges):
+            if not math.isfinite(distance) or not msg.range_min <= distance <= msg.range_max:
+                continue
 
-        except Exception as e:
-            self.get_logger().warn(f"TF not ready: {e}")
+            angle = msg.angle_min + i * msg.angle_increment
+            point.point.x = distance * math.cos(angle)
+            point.point.y = distance * math.sin(angle)
+            point.point.z = 0.0
+            mapped = do_transform_point(point, transform).point
+            valid_points += 1
+
+            if self.log_points:
+                coordinates.append(f'[{i}] ({mapped.x:.2f}, {mapped.y:.2f}, {mapped.z:.2f})')
+            if self.marker_pub is not None:
+                # RViz shows a 2D footprint while the log keeps the transformed z.
+                self.points.append(Point(x=mapped.x, y=mapped.y, z=0.0))
+
+        if self.log_points:
+            self.get_logger().info(
+                f'{msg.header.frame_id} -> {self.target_frame}: '
+                f'{valid_points}/{len(msg.ranges)} points (m)\n' + '\n'.join(coordinates),
+                throttle_duration_sec=2.0,
+            )
+        if self.marker_pub is not None and valid_points:
+            self.publish_markers(transform.header.stamp)
+
+    def publish_markers(self, stamp):
+        """Replace the current sphere list with the latest 2,000 endpoints."""
+        marker = Marker()
+        marker.header.frame_id = self.target_frame
+        marker.header.stamp = stamp
+        marker.ns = 'lidar_points'
+        marker.id = 0
+        marker.type = Marker.SPHERE_LIST
+        marker.action = Marker.ADD
+        marker.pose.orientation.w = 1.0
+        marker.scale.x = 0.05
+        marker.scale.y = 0.05
+        marker.scale.z = 0.05
+        marker.color.r = 1.0
+        marker.color.g = 0.2
+        marker.color.b = 0.2
+        marker.color.a = 1.0
+        marker.points = list(self.points)
+        self.marker_pub.publish(MarkerArray(markers=[marker]))
 
 
-    def publish_tf(self):
-        tf = TransformStamped()
-        tf.header.stamp = self.get_clock().now().to_msg()
-        tf.header.frame_id = 'hello_odom'
-        tf.child_frame_id = 'hello_base_link'
+def main(args=None):
+    """Receive TF messages even while a scan waits for its transform."""
+    rclpy.init(args=args)
+    node = TFMapping()
+    executor = MultiThreadedExecutor(num_threads=2)
+    executor.add_node(node)
+    try:
+        executor.spin()
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
+    finally:
+        executor.shutdown()
+        node.destroy_node()
+        rclpy.try_shutdown()
 
-        tf.transform.translation.x = math.cos(self.angle)
-        tf.transform.translation.y = math.sin(self.angle)
-        tf.transform.translation.z = 0.0
-
-        tf.transform.rotation.x = 0.0
-        tf.transform.rotation.y = 0.0
-        tf.transform.rotation.z = 0.0
-        tf.transform.rotation.w = 1.0
-
-def main():
-    rclpy.init()
-    node = TFListener()
-    rclpy.spin(node)
-    node.destroy_node()
-    rclpy.shutdown()
 
 if __name__ == '__main__':
     main()
