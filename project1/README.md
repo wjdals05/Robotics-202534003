@@ -150,7 +150,7 @@ flowchart TD
 
 최종 코드의 동작을 두 개의 알고리즘으로 정리하였다. Algorithm 1은 LiDAR 데이터 수신, 모터 상태 관리 및 장애물 감지 과정이며, Algorithm 2는 한 바퀴의 스캔이 끝났을 때 어느 방향으로 움직일지 결정하는 과정이다.
 
-[전체 알고리즘 PDF 보기 — project1 .pdf](./project1%20.pdf)
+[전체 알고리즘 PDF 보기 — project1 .pdf]([project1 .pdf](https://github.com/user-attachments/files/35562493/project1.pdf))
 
 | 알고리즘 | 주요 함수 | 역할 |
 | --- | --- | --- |
