@@ -19,7 +19,7 @@
 
 [![최종 장애물 회피 주행 영상 미리보기](./robot_start.jpg)](./project1%20.mp4)
 
-[최종 주행 영상 전체 보기 (MP4, 약 21초)](./project1%20.mp4)
+[최종 주행 영상 전체 보기 (MP4, 약 21초)](https://github.com/user-attachments/assets/a3c84d66-d526-484e-a028-dd3c9bd1c946)
 
 위 사진 또는 영상 링크를 클릭하면 원본 실험 영상(MP4)을 확인할 수 있다.
 
