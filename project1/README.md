@@ -12,17 +12,15 @@
 | :---: | :---: | :---: |
 | ![주행 시작 장면](./project_result/robot_start.jpg) | ![장애물 주변을 주행하는 장면](./project_result/robot_turn.jpg) | ![회피 이후 주행 장면](./project_result/robot_later.jpg) |
 
-[최종 주행 영상 보기 (MP4, 약 21초)](./project_result/project1%20.mp4)
+[최종 주행 영상 보기 (MP4, 약 21초)](./project_result/project1%20.mp4) · [주행 GIF 보기 (GitHub 이슈 #1)](https://github.com/wjdals05/Robotics-202534003/issues/1)
 
 ## 의사코드
-
-[의사코드 원본 PDF 열기 (2쪽)](./project1_sudocode%20.pdf)
 
 ### Algorithm 1 · LiDAR 기반 장애물 회피
 
 LiDAR 패킷을 읽고 주행 상태를 갱신한다. 가까운 장애물을 감지하거나 센서 수신이 끊기면 정지한다.
 
-![Algorithm 1. LiDAR 기반 장애물 회피 의사코드](./project_result/pseudocode_algorithm_1.png)
+![Algorithm 1. LiDAR 기반 장애물 회피 의사코드](./pseudocode_algorithm_1.png)
 
 <details>
 <summary>의사코드 텍스트 보기</summary>
@@ -81,7 +79,7 @@ Require: LiDAR, four-wheel motors; distances in mm, time in ms
 
 한 바퀴 스캔이 끝날 때 전방과 좌우, 후방의 거리를 확인해 전진, 회전, 후진, 정지 중 다음 동작을 선택한다.
 
-![Algorithm 2. 스캔 결과에 따른 주행 방향 결정 의사코드](./project_result/pseudocode_algorithm_2.png)
+![Algorithm 2. 스캔 결과에 따른 주행 방향 결정 의사코드](./pseudocode_algorithm_2.png)
 
 <details>
 <summary>의사코드 텍스트 보기</summary>
@@ -126,7 +124,7 @@ Require: LiDAR, four-wheel motors; distances in mm, time in ms
 
 </details>
 
-원본 PDF의 Algorithm 1은 34~35행에서 같은 함수 이름을 사용한다. 최종 코드의 `processPoint()`는 전체 관측 최소 거리와 방향별 최소 거리를 각각 갱신한다.
+위 Algorithm 1은 34~35행에서 같은 함수 이름을 사용한다. 최종 코드의 `processPoint()`는 전체 관측 최소 거리와 방향별 최소 거리를 각각 갱신한다.
 
 ## 개발 환경
 
