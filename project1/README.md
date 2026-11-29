@@ -1,29 +1,120 @@
 # ESP32와 LiDAR를 이용한 장애물 회피 로봇
 
-## 1. 프로젝트 소개
+2D LiDAR로 주변 거리를 측정하고, ESP32로 네 바퀴를 제어해 장애물을 피하며 주행하는 로봇이다. 전방 장애물 앞에서 정지하는 1차 코드부터 좌우 회전과 후진을 포함한 6차 코드까지 실험했으며, 최종 버전에서 장애물 회피 주행에 성공하였다.
 
-이번 프로젝트에서는 ESP32와 LiDAR 센서를 이용하여 장애물을 스스로 피하면서 주행하는 4륜 로봇을 구현하였다. 처음에는 장애물이 있으면 정지하는 기능부터 구현하고, 이후 좌우 회전과 후진 기능을 추가하였다. 총 6개의 코드로 수정과 실험을 반복했으며, 마지막 6번 코드에서 장애물 회피 주행에 성공하였다.
+[주행 결과](#최종-주행-결과) · [의사코드](#의사코드) · [최종 Arduino 코드](./project_code/project1_demo6.ino)
 
-## 2. 최종 주행 결과
+## 최종 주행 결과
 
-아래 사진은 최종 실험 영상에서 캡처한 장면이다. 의자와 물건이 놓여 있는 실내 공간에서 로봇의 주행을 확인하였다.
+의자와 물건이 놓인 실내 공간에서 최종 코드의 장애물 회피 주행을 확인하였다.
 
-<p align="center">
-  <img src="./robot_start.jpg" width="29%" alt="주행 시작 부근 (2초)">
-  <img src="./robot_turn.jpg" width="29%" alt="장애물 주변 주행 (9초)">
-  <img src="./robot_later.jpg" width="29%" alt="이후 주행 모습 (17초)">
-</p>
-<p align="center">그림 1. 주행 영상의 약 2초, 9초, 17초 장면</p>
+| 주행 시작 · 약 2초 | 장애물 주변 · 약 9초 | 이후 주행 · 약 17초 |
+| :---: | :---: | :---: |
+| ![주행 시작 장면](./project_result/robot_start.jpg) | ![장애물 주변을 주행하는 장면](./project_result/robot_turn.jpg) | ![회피 이후 주행 장면](./project_result/robot_later.jpg) |
 
-### 주행 영상
+[최종 주행 영상 보기 (MP4, 약 21초)](./project_result/project1%20.mp4)
 
-[![최종 장애물 회피 주행 영상 미리보기](./robot_start.jpg)](./project1%20.mp4)
+## 의사코드
 
-[최종 주행 영상 전체 보기 (MP4, 약 21초)](https://github.com/user-attachments/assets/a3c84d66-d526-484e-a028-dd3c9bd1c946)
+[의사코드 원본 PDF 열기 (2쪽)](./project1_sudocode%20.pdf)
 
-위 사진 또는 영상 링크를 클릭하면 원본 실험 영상(MP4)을 확인할 수 있다.
+### Algorithm 1 · LiDAR 기반 장애물 회피
 
-## 3. 개발 환경
+LiDAR 패킷을 읽고 주행 상태를 갱신한다. 가까운 장애물을 감지하거나 센서 수신이 끊기면 정지한다.
+
+```text
+Require: LiDAR, four-wheel motors; distances in mm, time in ms
+ 1: procedure ObstacleAvoidance
+ 2:    Initialize(LiDAR, Motors)
+ 3:    motion ← STOPPED, previousAngle ← −1
+ 4:    scanning, backedUp ← false
+ 5:    turnLeft ← true
+ 6:    START_PWM ← 200
+ 7:    Fs ← [145°, 215°]
+ 8:    Bs ← [325°, 360°) ∪ [0°, 35°]
+ 9:    while true do
+10:       t ← Millis
+11:       if SensorTimeout(t, 150, 400) then
+12:           SetMotion(STOPPED, t)
+13:           ResetScan
+14:           backedUp ← false
+15:       else if MotionExpired(t, 350, 400) then
+16:           SetMotion(STOPPED, t)
+17:       else if BoostExpired(t, 160) then
+18:           ApplyNormalPWM(160, 175, 150)
+19:       end if
+20:       P ← ReadValidPacket
+21:       if P = INVALID then
+22:           continue
+23:       end if
+24:       lastPacket ← t
+25:       for (θ, d) in DecodePoints(P) do
+26:           if previousAngle − θ > 180 then
+27:               if scanning then
+28:                   FinishScan(t)
+29:               end if
+30:               StartScan(t, motion = STOPPED)
+31:           end if
+32:           previousAngle ← θ
+33:           if scanning ∧ 0 < d ≤ 12000 then
+34:               UpdateSectorDistances(d)
+35:               UpdateSectorDistances(θ, d)
+36:               hit ← (motion = FORWARD ∧ θ ∈ Fs ∧ d ≤ 350)
+37:               hit ← hit ∨ (motion = REVERSING ∧ θ ∈ Bs ∧ d ≤ 350)
+38:               if hit ∨ (motion = TURNING ∧ d ≤ 220) then
+39:                   SetMotion(STOPPED, t)
+40:               end if
+41:           end if
+42:       end for
+43:    end while
+44: end procedure
+```
+
+### Algorithm 2 · 스캔 결과에 따른 주행 방향 결정
+
+한 바퀴 스캔이 끝날 때 전방과 좌우, 후방의 거리를 확인해 전진, 회전, 후진, 정지 중 다음 동작을 선택한다.
+
+```text
+ 1: procedure FinishScan(t)
+ 2:    latest ← scan, lastScan ← t
+ 3:    F, L, R, B ← GetValidDistances(latest)
+ 4:    dmin ← latest.nearest
+ 5:    if motion ≠ STOPPED then
+ 6:        bad ← (motion = FORWARD ∧ F < 0)
+ 7:        bad ← bad ∨ (motion = REVERSING ∧ B < 0)
+ 8:        if bad ∨ (motion = TURNING ∧ dmin = 0) then
+ 9:            SetMotion(STOPPED, t)
+10:        end if
+11:        return
+12:    end if
+13:    if ¬scanStartedStopped ∨ F < 0 then
+14:        return
+15:    end if
+16:    canLeft ← (dmin > 220) ∧ (L > 220)
+17:    canRight ← (dmin > 220) ∧ (R > 220)
+18:    if F > 450 ∧ (¬backedUp ∨ (¬canLeft ∧ ¬canRight)) then
+19:        backedUp ← false
+20:        SetMotion(FORWARD, t)
+21:    else if canLeft ∨ canRight then
+22:        if ¬canRight ∨ (canLeft ∧ L > R + 100) then
+23:            turnLeft ← true
+24:        else if ¬canLeft ∨ (canRight ∧ R > L + 100) then
+25:            turnLeft ← false
+26:        end if
+27:        backedUp ← false
+28:        SetMotion(TURNING, t)
+29:    else if B > 450 then
+30:        backedUp ← true
+31:        SetMotion(REVERSING, t)
+32:    else
+33:        SetMotion(STOPPED, t)
+34:    end if
+35: end procedure
+```
+
+원본 PDF의 Algorithm 1은 34~35행에서 같은 함수 이름을 사용한다. 최종 코드의 `processPoint()`는 전체 관측 최소 거리와 방향별 최소 거리를 각각 갱신한다.
+
+## 개발 환경
 
 | 항목 | 사용 환경 |
 | --- | --- |
@@ -32,18 +123,76 @@
 | 개발 언어 | Arduino C++ |
 | 센서 | 2D LiDAR (UART 통신) |
 | 구동 방식 | 4개의 모터, PWM 제어 |
-| 최종 코드 | [project1_demo6.ino](./project1_demo6.ino) |
+| 최종 코드 | [project1_demo6.ino](./project_code/project1_demo6.ino) |
 
-## 4. 코드 수정 과정
+## 최종 코드 동작 원리
+
+### LiDAR 데이터 처리
+
+LiDAR에서 받은 47바이트 패킷의 CRC를 검사한 뒤, 패킷에 포함된 12개 측정점의 각도와 거리를 계산한다. 한 바퀴의 스캔 데이터를 이용해 전방, 좌측, 우측, 후방의 최소 거리를 구한다.
+
+| 방향 | 각도 범위 |
+| --- | --- |
+| 전방 | 145° ~ 215° |
+| 좌측 | 55° ~ 125° |
+| 우측 | 235° ~ 305° |
+| 후방 | 325° ~ 360° 미만, 0° ~ 35° |
+
+각 방향을 다시 3개의 구간으로 나누고, 모든 구간에서 유효한 거리값을 얻었을 때 해당 방향의 거리 정보를 사용한다. 거리값이 없거나 유효하지 않으면 해당 방향은 확인되지 않은 것으로 판단한다.
+
+### 상태 머신 (State Machine)
+
+최종 코드는 로봇의 상태를 4개로 나누었다.
+
+| 상태 | 동작 |
+| --- | --- |
+| `STOPPED` | 정지하고 새 스캔으로 다음 동작 판단 |
+| `FORWARD` | 전진, 전방 장애물이 350 mm 이하이면 정지 |
+| `TURNING` | 좌회전 또는 우회전, 최대 350 ms |
+| `REVERSING` | 후진, 최대 400 ms |
+
+```mermaid
+flowchart TD
+    A[정지 후 새 LiDAR 스캔] --> B{전방 데이터 유효?}
+    B -- 아니오 --> A
+    B -- 예 --> C{전진 조건 충족?}
+    C -- 예 --> D[전진]
+    C -- 아니오 --> E{회전 공간 확보?}
+    E -- 예 --> F[좌회전 또는 우회전]
+    E -- 아니오 --> G{후방 450mm 초과?}
+    G -- 예 --> H[후진]
+    G -- 아니오 --> A
+    D -- 장애물 감지 또는 데이터 오류 --> A
+    F -- 회전 종료 또는 안전 정지 --> A
+    H -- 후진 종료 또는 안전 정지 --> A
+```
+
+전방 거리가 450 mm를 초과하면 전진할 수 있다. 다만 후진 직후에는 다시 같은 장애물로 이동하지 않도록 회전이 가능하면 회전을 우선한다. 회전할 때에는 전체 관측 최소 거리와 회전 방향의 최소 거리가 모두 220 mm를 초과해야 한다. 좌우 모두 회전할 수 있다면 거리 차이가 100 mm를 초과할 때 더 넓은 방향을 선택하고, 그렇지 않으면 이전 회전 방향을 유지한다. LiDAR 데이터가 일정 시간 들어오지 않으면 모터를 정지시킨다.
+
+### PWM 및 거리 설정
+
+| 변수 | 설정값 | 의미 |
+| --- | ---: | --- |
+| `START_PWM` | 200 | 출발 시 160 ms 동안 적용 |
+| `DRIVE_PWM` | 160 | 전진 속도 제어 |
+| `TURN_PWM` | 175 | 회전 속도 제어 |
+| `REVERSE_PWM` | 150 | 후진 속도 제어 |
+| `STOP_MM` | 350 mm | 전진·후진 중 정지 기준 |
+| `CLEAR_MM` | 450 mm | 전진·후진 시작 판단 기준 (초과) |
+| `TURN_GUARD_MM` | 220 mm | 회전 가능 판단 및 회전 중 정지 기준 |
+| `PACKET_TIMEOUT_MS` | 150 ms | 패킷 수신 중단 시 정지 |
+| `SCAN_TIMEOUT_MS` | 400 ms | 스캔 지연 시 정지 |
+
+## 코드 수정 과정
 
 | 버전 | 구현 내용 | 실험 결과 |
 | --- | --- | --- |
-| [1차](./project1_demo.ino) | 전방 장애물 감지 및 정지 | 장애물이 있으면 정지하지만 피하지 못함 |
-| [2차](./project1_demo2.ino) | 좌우 회전 및 후진 추가 | 공중에서는 모터가 돌아가지만 바닥에서는 주행하지 못함 |
-| [3차](./project1_demo3.ino) | 주변 거리 판단과 회피 로직 수정 | 2차와 같은 문제 발생 |
-| [4차](./project1_demo4.ino) | 초기 PWM 증가 및 스캔 방식 수정 | 첫 번째 장애물은 피했지만 이후 회피하지 못함 |
-| [5차](./project1_demo5.ino) | 반복 회피 문제 개선 시도 | 컴파일 오류, 중괄호 수정 후에도 실행 실패 |
-| [6차](./project1_demo6.ino) | 상태 전환 및 거리 판단 방식 단순화 | 최종 장애물 회피 주행 성공 |
+| [1차](./project_code/project1_demo.ino) | 전방 장애물 감지 및 정지 | 장애물이 있으면 정지하지만 피하지 못함 |
+| [2차](./project_code/project1_demo2.ino) | 좌우 회전 및 후진 추가 | 공중에서는 모터가 돌아가지만 바닥에서는 주행하지 못함 |
+| [3차](./project_code/project1_demo3.ino) | 주변 거리 판단과 회피 로직 수정 | 2차와 같은 문제 발생 |
+| [4차](./project_code/project1_demo4.ino) | 초기 PWM 증가 및 스캔 방식 수정 | 첫 번째 장애물은 피했지만 이후 회피하지 못함 |
+| [5차](./project_code/project1_demo5.ino) | 반복 회피 문제 개선 시도 | 컴파일 오류, 중괄호 수정 후에도 실행 실패 |
+| [6차](./project_code/project1_demo6.ino) | 상태 전환 및 거리 판단 방식 단순화 | 최종 장애물 회피 주행 성공 |
 
 ### 1차 — 장애물 감지 및 정지
 
@@ -88,78 +237,7 @@ undefined reference to `loop()'
 
 이전 코드의 회피 횟수 제한을 없애고 같은 판단 과정을 반복하도록 하였다. 최종 실험에서는 장애물을 피해 주행하는 데 성공하였다.
 
-## 5. 최종 코드 동작 원리
-
-### 5.1 LiDAR 데이터 처리
-
-LiDAR에서 받은 47바이트 패킷의 CRC를 검사한 뒤, 패킷에 포함된 12개 측정점의 각도와 거리를 계산한다. 한 바퀴의 스캔 데이터를 이용해 전방, 좌측, 우측, 후방의 최소 거리를 구한다.
-
-| 방향 | 각도 범위 |
-| --- | --- |
-| 전방 | 145° ~ 215° |
-| 좌측 | 55° ~ 125° |
-| 우측 | 235° ~ 305° |
-| 후방 | 325° ~ 360° 미만, 0° ~ 35° |
-
-각 방향을 다시 3개의 구간으로 나누고, 모든 구간에서 유효한 거리값을 얻었을 때 해당 방향의 거리 정보를 사용한다. 거리값이 없거나 유효하지 않으면 해당 방향은 확인되지 않은 것으로 판단한다.
-
-### 5.2 상태 머신 (State Machine)
-
-최종 코드는 로봇의 상태를 4개로 나누었다.
-
-| 상태 | 동작 |
-| --- | --- |
-| `STOPPED` | 정지하고 새 스캔으로 다음 동작 판단 |
-| `FORWARD` | 전진, 전방 장애물이 350 mm 이하이면 정지 |
-| `TURNING` | 좌회전 또는 우회전, 최대 350 ms |
-| `REVERSING` | 후진, 최대 400 ms |
-
-```mermaid
-flowchart TD
-    A[정지 후 새 LiDAR 스캔] --> B{전방 데이터 유효?}
-    B -- 아니오 --> A
-    B -- 예 --> C{전진 조건 충족?}
-    C -- 예 --> D[전진]
-    C -- 아니오 --> E{회전 공간 확보?}
-    E -- 예 --> F[좌회전 또는 우회전]
-    E -- 아니오 --> G{후방 450mm 초과?}
-    G -- 예 --> H[후진]
-    G -- 아니오 --> A
-    D -- 장애물 감지 또는 데이터 오류 --> A
-    F -- 회전 종료 또는 안전 정지 --> A
-    H -- 후진 종료 또는 안전 정지 --> A
-```
-
-전방 거리가 450 mm를 초과하면 전진할 수 있다. 다만 후진 직후에는 다시 같은 장애물로 이동하지 않도록 회전이 가능하면 회전을 우선한다. 회전할 때에는 전체 관측 최소 거리와 회전 방향의 최소 거리가 모두 220 mm를 초과해야 한다. 좌우 모두 회전할 수 있다면 거리 차이가 100 mm를 초과할 때 더 넓은 방향을 선택하고, 그렇지 않으면 이전 회전 방향을 유지한다. LiDAR 데이터가 일정 시간 들어오지 않으면 모터를 정지시킨다.
-
-### 5.3 PWM 및 거리 설정
-
-| 변수 | 설정값 | 의미 |
-| --- | ---: | --- |
-| `START_PWM` | 200 | 출발 시 160 ms 동안 적용 |
-| `DRIVE_PWM` | 160 | 전진 속도 제어 |
-| `TURN_PWM` | 175 | 회전 속도 제어 |
-| `REVERSE_PWM` | 150 | 후진 속도 제어 |
-| `STOP_MM` | 350 mm | 전진·후진 중 정지 기준 |
-| `CLEAR_MM` | 450 mm | 전진·후진 시작 판단 기준 (초과) |
-| `TURN_GUARD_MM` | 220 mm | 회전 가능 판단 및 회전 중 정지 기준 |
-| `PACKET_TIMEOUT_MS` | 150 ms | 패킷 수신 중단 시 정지 |
-| `SCAN_TIMEOUT_MS` | 400 ms | 스캔 지연 시 정지 |
-
-### 5.4 알고리즘 의사코드
-
-최종 코드의 동작을 두 개의 알고리즘으로 정리하였다. Algorithm 1은 LiDAR 데이터 수신, 모터 상태 관리 및 장애물 감지 과정이며, Algorithm 2는 한 바퀴의 스캔이 끝났을 때 어느 방향으로 움직일지 결정하는 과정이다.
-
-[전체 알고리즘 PDF 보기 — project1 .pdf]([project1 .pdf](https://github.com/user-attachments/files/35562493/project1.pdf))
-
-| 알고리즘 | 주요 함수 | 역할 |
-| --- | --- | --- |
-| Algorithm 1: LiDAR-Based Obstacle Avoidance and Corner Escape | `loop()`, `updateMotion()`, `readPacket()`, `processPacket()`, `processPoint()` | 센서 데이터 처리 및 주행 중 장애물 감지 |
-| Algorithm 2: Scan-Based Motion Decision | `finishScan()`, `knownDistance()` | 스캔 완료 후 전진, 회전, 후진 결정 |
-
-PDF는 동작을 요약한 의사코드이다. Algorithm 1의 34~35행에는 `UpdateSectorDistances`가 연속으로 표기되어 있지만 실제 코드는 전체 최소 거리와 방향별 최소 거리를 각각 갱신한다. 패킷 각도 검증 등 세부 구현은 최종 `.ino` 파일을 기준으로 한다.
-
-## 6. 코드 검증
+## 코드 검증
 
 실물 실험 결과와 별도로 Arduino 기능을 모의 구현한 PC의 C++ 환경에서 코드를 확인하였다. 1~4차 및 6차는 컴파일과 링크에 성공하였고, 5차는 중괄호 오류 및 필수 함수 누락으로 전체 빌드에 실패하였다.
 
@@ -177,18 +255,18 @@ PDF는 동작을 요약한 의사코드이다. Algorithm 1의 34~35행에는 `Up
 
 위 결과는 PC에서 모의 입력으로 확인한 결과이며, ESP32 전용 컴파일러를 이용한 펌웨어 빌드를 별도로 수행한 것은 아니다. 실제 주행 성공은 실물 실험과 첨부 영상에 근거한다.
 
-## 7. 실행 방법
+## 실행 방법
 
 1. Arduino IDE에서 ESP32 보드 패키지를 설치하고 실제 사용하는 ESP32 보드와 포트를 선택한다.
-2. `./project1_demo6.ino` 파일을 연다.
+2. [최종 스케치](./project_code/project1_demo6.ino)를 내려받고 파일명이 같은 `project1_demo6/` 폴더에 넣어 연다.
 3. LiDAR의 UART 연결(RX GPIO16, TX GPIO17)과 모터 드라이버, 전원 및 공통 GND를 확인한다.
 4. Arduino IDE에서 Verify로 컴파일한 뒤 Upload하여 ESP32에 코드를 업로드한다.
 5. Serial Monitor를 115200 baud로 설정하여 로봇의 상태와 거리값을 확인한다.
 6. 바퀴를 띄운 상태에서 모터 방향을 확인한 후 넓은 공간에서 주행한다. 모터는 GPIO에 직접 연결하지 않고 드라이버를 사용한다.
 
-GitHub에는 각 버전의 코드를 같은 폴더에 보관하였다. Arduino IDE에서 실행할 때는 `project1_demo6.ino`만 내려받아 `project1_demo6`라는 별도의 스케치 폴더에 넣고 실행한다. 여러 버전의 `.ino` 파일을 같은 스케치 폴더에 넣으면 함수나 변수 이름이 중복될 수 있다. ESP32의 정확한 세부 모델과 보드 코어 버전은 실제 사용 환경에 맞춰 확인해야 한다.
+여러 버전의 `.ino` 파일을 같은 스케치 폴더에 넣으면 함수나 변수 이름이 중복될 수 있다. ESP32의 정확한 세부 모델과 보드 코어 버전은 실제 사용 환경에 맞춰 확인해야 한다.
 
-## 8. 느낀 점 및 개선할 점
+## 느낀 점 및 개선할 점
 
 처음에는 장애물을 감지하면 정지하거나 방향만 바꾸면 된다고 생각하였다. 하지만 직접 실험해 보니 공중에서 모터가 돌아가는 것과 바닥에서 실제로 주행하는 것은 달랐고, 장애물을 한 번 피하는 것과 계속 피하면서 주행하는 것에도 차이가 있었다. 이번 프로젝트를 통해 모터의 초기 구동력과 LiDAR 데이터의 유효성, 그리고 회피 후 상태를 다시 판단하는 과정이 중요하다는 것을 알게 되었다.
 
