@@ -94,3 +94,6 @@ void applyPwm(int pwm) {
         setDrive(leftPwm, -leftPwm);
     } else {
         setDrive(0, 0);
+    }
+}
+
