@@ -1,96 +1,263 @@
 #include <Arduino.h>
 
-// ESP32용 단일 스케치. Project3_RepeatAvoidance.ino 파일 전체를 열어 업로드한다.
-
-#define LIDAR_RX 16
-#define FR_IN1 26
-#define FR_IN2 25
-#define FL_IN1 19
-#define FL_IN2 27
-#define RR_IN1 23
-#define RR_IN2 12
-#define RL_IN1 0
-#define RL_IN2 15
-
-const uint8_t motorPins[] = {
-    FR_IN1, FR_IN2, FL_IN1, FL_IN2,
-    RR_IN1, RR_IN2, RL_IN1, RL_IN2
-};
-const bool reverseMotor[] = {false, false, false, false};  // FR, FL, RR, RL
-
-// PWM은 0~255. 출발할 때만 잠깐 높이고 이후에는 각 동작의 PWM으로 내린다.
-const int START_PWM = 200;
-const int DRIVE_PWM = 160;
-const int REVERSE_PWM = 150;
-const int TURN_PWM = 175;
-const uint32_t START_PWM_MS = 160;
+const int LIDAR_RX = 16;
+const int LIDAR_TX = 17;
+const int MOTOR_PINS[4][2] = {{26, 25}, {19, 27}, {23, 12}, {0, 15}};
+const bool MOTOR_REVERSED[4] = {false, false, false, false};  // FR, FL, RR, RL
 
 const int STOP_MM = 350;
 const int CLEAR_MM = 450;
 const int TURN_GUARD_MM = 220;
+const int START_PWM = 200;
+const int DRIVE_PWM = 160;
+const int TURN_PWM = 175;
+const int REVERSE_PWM = 150;
+const uint32_t START_PWM_MS = 160;
+const uint32_t TURN_MS = 350;
 const uint32_t REVERSE_MS = 400;
-const uint32_t SHORT_TURN_MS = 350;
-const uint32_t ESCAPE_TURN_MS = 800;
-const int SHORT_TURN_LIMIT = 2;
-const uint32_t RESET_TURNS_MS = 1000;
-const uint32_t PACKET_TIMEOUT = 150;
-const uint32_t SCAN_TIMEOUT = 400;
+const uint32_t PACKET_TIMEOUT_MS = 150;
+const uint32_t SCAN_TIMEOUT_MS = 400;
 
-enum Direction { FRONT, LEFT, RIGHT, REAR, DIRECTION_COUNT };
-const int centerAngle[] = {180, 90, 270, 0};
-const int SECTOR_BIN_DEG = 5;
-const int SECTOR_BINS = 70 / SECTOR_BIN_DEG;
-const int MIN_MEASURED_BINS = 8;
-const int MAX_EMPTY_BINS_IN_ROW = 2;
+enum Motion { STOPPED, FORWARD, TURNING, REVERSING };
+enum Direction { FRONT, LEFT_SIDE, RIGHT_SIDE, REAR, DIRECTIONS };
+const char* MOTION_NAME[] = {"STOP", "FORWARD", "TURN", "REVERSE"};
+const int CENTER_ANGLE[] = {180, 90, 270, 0};  // 앞, 왼쪽, 오른쪽, 뒤
+const int PACKET_SIZE = 47;
 
-struct Sector {
-    int closest = 0;
-    int sum = 0;
-    int count = 0;
-    bool measured[SECTOR_BINS] = {false};
+struct Scan {
+    int distance[DIRECTIONS];
+    uint8_t coverage[DIRECTIONS];
+    int nearest;
 };
 
-Sector currentScan[DIRECTION_COUNT];
-Sector completedScan[DIRECTION_COUNT];
-int currentClosest = 0;
-int completedClosest = 0;
+Motion motion = STOPPED;
+uint32_t motionStarted = 0;
+bool turnLeft = true;
+bool backedUp = false;
+bool starting = false;
+const char* status = "WAIT_SCAN";
+
+uint8_t packet[PACKET_SIZE];
+uint32_t lastPacket = 0;
+uint32_t scanStarted = 0;
+uint32_t lastScan = 0;
 float previousAngle = -1.0f;
 bool scanning = false;
-uint32_t scanStartedMs = 0;
-uint32_t lastScanMs = 0;
-uint32_t lastPacketMs = 0;
+bool scanStartedStopped = false;
+Scan scan = {};
+Scan latest = {};
 
-enum Motion { STOP, FORWARD, TURN, REVERSE, WAIT_ESCAPE_TURN, ESCAPE_TURN };
-const char *motionName[] = {"STOP", "FORWARD", "TURN", "REVERSE", "WAIT_TURN", "ESCAPE_TURN"};
-Motion motion = STOP;
-uint32_t motionStartedMs = 0;
-bool turnLeft = false;
-int turnCount = 0;
-int appliedPwm = 0;
+void setMotion(Motion next, uint32_t now, const char* reason);
 
-const int PACKET_SIZE = 47;
-uint8_t packet[PACKET_SIZE];
-
-void setMotion(Motion next, uint32_t now);
-
-void setDrive(int leftPwm, int rightPwm) {
-    for (int i = 0; i < 8; i++) {
-        analogWrite(motorPins[i], 0);
-    }
-
+void setDrive(int left, int right) {
     for (int i = 0; i < 4; i++) {
-        int pwm = (i % 2 == 0) ? rightPwm : leftPwm;
-        if (reverseMotor[i]) pwm = -pwm;
-        if (pwm > 0) analogWrite(motorPins[2 * i], pwm);
-        if (pwm < 0) analogWrite(motorPins[2 * i + 1], -pwm);
+        analogWrite(MOTOR_PINS[i][0], 0);
+        analogWrite(MOTOR_PINS[i][1], 0);
+    }
+    for (int i = 0; i < 4; i++) {
+        int pwm = (i % 2 == 0) ? right : left;
+        if (MOTOR_REVERSED[i]) pwm = -pwm;
+        if (pwm > 0) analogWrite(MOTOR_PINS[i][0], pwm);
+        if (pwm < 0) analogWrite(MOTOR_PINS[i][1], -pwm);
     }
 }
 
-void applyPwm(int pwm) {
+void applyPwm(bool boost) {
     if (motion == FORWARD) {
+        int pwm = boost ? START_PWM : DRIVE_PWM;
         setDrive(pwm, pwm);
-    } else if (motion == REVERSE) {
+    } else if (motion == REVERSING) {
+        int pwm = boost ? START_PWM : REVERSE_PWM;
         setDrive(-pwm, -pwm);
-    } else if (motion == TURN || motion == ESCAPE_TURN) {
-        int leftPwm = turnLeft ? -pwm : pwm;
-        setDrive(leftPwm, -leftPwm);
+    } else if (motion == TURNING) {
+        int pwm = boost ? START_PWM : TURN_PWM;
+        int left = turnLeft ? -pwm : pwm;
+        setDrive(left, -left);
+    } else {
+        setDrive(0, 0);
+    }
+}
+
+void setMotion(Motion next, uint32_t now, const char* reason) {
+    status = reason;
+    if (motion == next) return;
+
+    motion = next;
+    motionStarted = now;
+    starting = next != STOPPED;
+    applyPwm(starting);
+    Serial.printf("%s | %s\n", MOTION_NAME[motion], status);
+}
+
+int knownDistance(int direction) {
+    // 한 방향의 70도 구간을 세 부분으로 나눠, 각 부분에서 유효값을 확인한다.
+    return latest.coverage[direction] == 0b111 ? latest.distance[direction] : -1;
+}
+
+void finishScan(uint32_t now) {
+    latest = scan;
+    lastScan = now;
+
+    int front = knownDistance(FRONT);
+    int rear = knownDistance(REAR);
+    if (motion == FORWARD) {
+        if (front < 0) setMotion(STOPPED, now, "FRONT_DATA");
+        return;
+    }
+    if (motion == REVERSING) {
+        if (rear < 0) setMotion(STOPPED, now, "REAR_DATA");
+        return;
+    }
+    if (motion == TURNING) {
+        if (latest.nearest == 0) setMotion(STOPPED, now, "TURN_DATA");
+        return;
+    }
+    // 회피 중에 받은 스캔은 다음 출발 판단에 쓰지 않는다.
+    if (!scanStartedStopped) return;
+    if (front < 0) {
+        status = "FRONT_DATA";
+        return;
+    }
+
+    int left = knownDistance(LEFT_SIDE);
+    int right = knownDistance(RIGHT_SIDE);
+    bool roomToTurn = latest.nearest > TURN_GUARD_MM;
+    bool canTurnLeft = roomToTurn && left > TURN_GUARD_MM;
+    bool canTurnRight = roomToTurn && right > TURN_GUARD_MM;
+
+    // 후진 직후에는 공간이 있으면 먼저 돌아서 같은 장애물로 되돌아가는 것을 줄인다.
+    if (front > CLEAR_MM && (!backedUp || (!canTurnLeft && !canTurnRight))) {
+        backedUp = false;
+        setMotion(FORWARD, now, "FRONT_CLEAR");
+    } else if (canTurnLeft || canTurnRight) {
+        if (!canTurnRight || (canTurnLeft && left > right + 100)) turnLeft = true;
+        if (!canTurnLeft || (canTurnRight && right > left + 100)) turnLeft = false;
+        backedUp = false;
+        setMotion(TURNING, now, turnLeft ? "LEFT" : "RIGHT");
+    } else if (rear > CLEAR_MM) {
+        backedUp = true;
+        setMotion(REVERSING, now, "REAR_CLEAR");
+    } else {
+        status = "NO_CLEAR_PATH";
+    }
+}
+
+void processPoint(float angle, int distance, uint32_t now) {
+    if (previousAngle - angle > 180.0f) {
+        if (scanning) finishScan(now);
+        scan = {};
+        scanning = true;
+        scanStarted = now;
+        scanStartedStopped = motion == STOPPED;
+    }
+    previousAngle = angle;
+    if (!scanning || distance <= 0 || distance > 12000) return;
+
+    if (scan.nearest == 0 || distance < scan.nearest) scan.nearest = distance;
+    if (motion == TURNING && distance <= TURN_GUARD_MM) {
+        setMotion(STOPPED, now, "TURN_TOO_CLOSE");
+    }
+
+    for (int d = 0; d < DIRECTIONS; d++) {
+        float offset = angle - CENTER_ANGLE[d];
+        if (offset > 180.0f) offset -= 360.0f;
+        if (offset < -180.0f) offset += 360.0f;
+        if (offset < -35.0f || offset > 35.0f) continue;
+
+        int part = offset < -15.0f ? 0 : (offset > 15.0f ? 2 : 1);
+        scan.coverage[d] |= uint8_t(1 << part);
+        if (scan.distance[d] == 0 || distance < scan.distance[d]) scan.distance[d] = distance;
+        if (motion == FORWARD && d == FRONT && distance <= STOP_MM) {
+            setMotion(STOPPED, now, "FRONT_BLOCKED");
+        } else if (motion == REVERSING && d == REAR && distance <= STOP_MM) {
+            setMotion(STOPPED, now, "REAR_BLOCKED");
+        }
+        break;
+    }
+}
+
+bool readPacket() {
+    if (Serial2.available() < PACKET_SIZE) return false;
+    if (Serial2.read() != 0x54 || Serial2.peek() != 0x2C) return false;
+
+    packet[0] = 0x54;
+    for (int i = 1; i < PACKET_SIZE; i++) packet[i] = uint8_t(Serial2.read());
+
+    uint8_t crc = 0;
+    for (int i = 0; i < PACKET_SIZE - 1; i++) {
+        crc ^= packet[i];
+        for (int bit = 0; bit < 8; bit++) {
+            crc = uint8_t((crc & 0x80) ? (crc << 1) ^ 0x4D : crc << 1);
+        }
+    }
+    return crc == packet[PACKET_SIZE - 1];
+}
+
+uint16_t readU16(int index) {
+    return uint16_t(packet[index] | (uint16_t(packet[index + 1]) << 8));
+}
+
+void processPacket(uint32_t now) {
+    float start = readU16(4) / 100.0f;
+    float end = readU16(42) / 100.0f;
+    if (start >= 360.0f || end >= 360.0f) return;
+    if (end < start) end += 360.0f;
+    if (end <= start || end - start > 30.0f) return;
+
+    lastPacket = now;
+    float step = (end - start) / 11.0f;
+    for (int i = 0; i < 12; i++) {
+        float angle = start + step * i;
+        if (angle >= 360.0f) angle -= 360.0f;
+        processPoint(angle, readU16(6 + 3 * i), now);
+    }
+}
+
+void updateMotion(uint32_t now) {
+    bool packetLost = now - lastPacket >= PACKET_TIMEOUT_MS;
+    bool scanLost = (scanning && now - scanStarted >= SCAN_TIMEOUT_MS) ||
+                    (motion != STOPPED && now - lastScan >= SCAN_TIMEOUT_MS);
+    if (packetLost || scanLost) {
+        setMotion(STOPPED, now, packetLost ? "NO_LIDAR" : "WAIT_SCAN");
+        scanning = false;
+        previousAngle = -1.0f;
+        latest = {};
+        backedUp = false;
+        return;
+    }
+
+    uint32_t elapsed = now - motionStarted;
+    if ((motion == TURNING && elapsed >= TURN_MS) ||
+        (motion == REVERSING && elapsed >= REVERSE_MS)) {
+        setMotion(STOPPED, now, "RESCAN");
+    } else if (starting && elapsed >= START_PWM_MS) {
+        starting = false;
+        applyPwm(false);
+    }
+}
+
+void setup() {
+    for (int i = 0; i < 4; i++) {
+        for (int j = 0; j < 2; j++) {
+            pinMode(MOTOR_PINS[i][j], OUTPUT);
+            digitalWrite(MOTOR_PINS[i][j], LOW);
+        }
+    }
+    Serial.begin(115200);
+    Serial2.begin(230400, SERIAL_8N1, LIDAR_RX, LIDAR_TX);
+    Serial.println("LidarAvoidance");
+}
+
+void loop() {
+    uint32_t now = millis();
+    updateMotion(now);
+    if (readPacket()) processPacket(now);
+
+    static uint32_t lastPrint = 0;
+    if (now - lastPrint >= 500) {
+        lastPrint = now;
+        Serial.printf("%s | %s | F=%d L=%d R=%d B=%d mm\n",
+                      MOTION_NAME[motion], status, knownDistance(FRONT),
+                      knownDistance(LEFT_SIDE), knownDistance(RIGHT_SIDE), knownDistance(REAR));
+    }
+}
