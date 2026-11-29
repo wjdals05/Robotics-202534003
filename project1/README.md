@@ -9,19 +9,19 @@
 아래 사진은 최종 실험 영상에서 캡처한 장면이다. 의자와 물건이 놓여 있는 실내 공간에서 로봇의 주행을 확인하였다.
 
 <p align="center">
-  <img src="assets/robot_start.jpg" width="29%" alt="주행 시작 부근 (2초)">
-  <img src="assets/robot_turn.jpg" width="29%" alt="장애물 주변 주행 (9초)">
-  <img src="assets/robot_later.jpg" width="29%" alt="이후 주행 모습 (17초)">
+  <img src="./robot_start.jpg" width="29%" alt="주행 시작 부근 (2초)">
+  <img src="./robot_turn.jpg" width="29%" alt="장애물 주변 주행 (9초)">
+  <img src="./robot_later.jpg" width="29%" alt="이후 주행 모습 (17초)">
 </p>
 <p align="center">그림 1. 주행 영상의 약 2초, 9초, 17초 장면</p>
 
 ### 주행 영상
 
-[![최종 장애물 회피 주행 GIF](assets/demo.gif)](assets/demo.mp4)
+[![최종 장애물 회피 주행 영상 미리보기](./robot_start.jpg)](./project1%20.mp4)
 
-[최종 주행 영상 전체 보기 (MP4, 약 21초)](assets/demo.mp4)
+[최종 주행 영상 전체 보기 (MP4, 약 21초)](./project1%20.mp4)
 
-GIF는 실제 실험 영상에서 변환한 것으로, 원본 영상은 위 링크에서 확인할 수 있다.
+위 사진 또는 영상 링크를 클릭하면 원본 실험 영상(MP4)을 확인할 수 있다.
 
 ## 3. 개발 환경
 
@@ -32,18 +32,18 @@ GIF는 실제 실험 영상에서 변환한 것으로, 원본 영상은 위 링�
 | 개발 언어 | Arduino C++ |
 | 센서 | 2D LiDAR (UART 통신) |
 | 구동 방식 | 4개의 모터, PWM 제어 |
-| 최종 코드 | [project1_demo6.ino](code/project1_demo6/project1_demo6.ino) |
+| 최종 코드 | [project1_demo6.ino](./project1_demo6.ino) |
 
 ## 4. 코드 수정 과정
 
 | 버전 | 구현 내용 | 실험 결과 |
 | --- | --- | --- |
-| [1차](code/Project1_demo/Project1_demo.ino) | 전방 장애물 감지 및 정지 | 장애물이 있으면 정지하지만 피하지 못함 |
-| [2차](code/Project_demo2/Project_demo2.ino) | 좌우 회전 및 후진 추가 | 공중에서는 모터가 돌아가지만 바닥에서는 주행하지 못함 |
-| [3차](code/project1_demo3/project1_demo3.ino) | 주변 거리 판단과 회피 로직 수정 | 2차와 같은 문제 발생 |
-| [4차](code/project1_demo4/project1_demo4.ino) | 초기 PWM 증가 및 스캔 방식 수정 | 첫 번째 장애물은 피했지만 이후 회피하지 못함 |
-| [5차](code/project1_demo5/project1_demo5.ino) | 반복 회피 문제 개선 시도 | 컴파일 오류, 중괄호 수정 후에도 실행 실패 |
-| [6차](code/project1_demo6/project1_demo6.ino) | 상태 전환 및 거리 판단 방식 단순화 | 최종 장애물 회피 주행 성공 |
+| [1차](./project1_demo.ino) | 전방 장애물 감지 및 정지 | 장애물이 있으면 정지하지만 피하지 못함 |
+| [2차](./project1_demo2.ino) | 좌우 회전 및 후진 추가 | 공중에서는 모터가 돌아가지만 바닥에서는 주행하지 못함 |
+| [3차](./project1_demo3.ino) | 주변 거리 판단과 회피 로직 수정 | 2차와 같은 문제 발생 |
+| [4차](./project1_demo4.ino) | 초기 PWM 증가 및 스캔 방식 수정 | 첫 번째 장애물은 피했지만 이후 회피하지 못함 |
+| [5차](./project1_demo5.ino) | 반복 회피 문제 개선 시도 | 컴파일 오류, 중괄호 수정 후에도 실행 실패 |
+| [6차](./project1_demo6.ino) | 상태 전환 및 거리 판단 방식 단순화 | 최종 장애물 회피 주행 성공 |
 
 ### 1차 — 장애물 감지 및 정지
 
@@ -150,7 +150,7 @@ flowchart TD
 
 최종 코드의 동작을 두 개의 알고리즘으로 정리하였다. Algorithm 1은 LiDAR 데이터 수신, 모터 상태 관리 및 장애물 감지 과정이며, Algorithm 2는 한 바퀴의 스캔이 끝났을 때 어느 방향으로 움직일지 결정하는 과정이다.
 
-[전체 알고리즘 PDF 보기 — Project__1.pdf](docs/Project__1.pdf)
+[전체 알고리즘 PDF 보기 — project1 .pdf](./project1%20.pdf)
 
 | 알고리즘 | 주요 함수 | 역할 |
 | --- | --- | --- |
@@ -180,13 +180,13 @@ PDF는 동작을 요약한 의사코드이다. Algorithm 1의 34~35행에는 `Up
 ## 7. 실행 방법
 
 1. Arduino IDE에서 ESP32 보드 패키지를 설치하고 실제 사용하는 ESP32 보드와 포트를 선택한다.
-2. `code/project1_demo6/project1_demo6.ino` 파일을 연다.
+2. `./project1_demo6.ino` 파일을 연다.
 3. LiDAR의 UART 연결(RX GPIO16, TX GPIO17)과 모터 드라이버, 전원 및 공통 GND를 확인한다.
 4. Arduino IDE에서 Verify로 컴파일한 뒤 Upload하여 ESP32에 코드를 업로드한다.
 5. Serial Monitor를 115200 baud로 설정하여 로봇의 상태와 거리값을 확인한다.
 6. 바퀴를 띄운 상태에서 모터 방향을 확인한 후 넓은 공간에서 주행한다. 모터는 GPIO에 직접 연결하지 않고 드라이버를 사용한다.
 
-각 버전은 별도의 Arduino 스케치 폴더에 넣었다. 여러 버전의 `.ino` 파일을 같은 스케치 폴더에 넣으면 함수나 변수 이름이 중복될 수 있으므로 최종 버전만 열어서 실행한다. ESP32의 정확한 세부 모델과 보드 코어 버전은 실제 사용 환경에 맞춰 확인해야 한다.
+GitHub에는 각 버전의 코드를 같은 폴더에 보관하였다. Arduino IDE에서 실행할 때는 `project1_demo6.ino`만 내려받아 `project1_demo6`라는 별도의 스케치 폴더에 넣고 실행한다. 여러 버전의 `.ino` 파일을 같은 스케치 폴더에 넣으면 함수나 변수 이름이 중복될 수 있다. ESP32의 정확한 세부 모델과 보드 코어 버전은 실제 사용 환경에 맞춰 확인해야 한다.
 
 ## 8. 느낀 점 및 개선할 점
 
