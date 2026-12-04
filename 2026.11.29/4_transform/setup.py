@@ -28,6 +28,7 @@ setup(
                 'tf_listener = 4_transform.tf_listener:main',
                 'tf_mapping = 4_transform.tf_mapping:main',
                 'tf_static = 4_transform.tf_static:main',
+                'lidar_mapper = 4_transform.lidar_mapper:main',
         ],
     },
 )

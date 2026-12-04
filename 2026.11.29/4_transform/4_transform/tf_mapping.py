@@ -16,6 +16,25 @@ import tf2_ros
 from visualization_msgs.msg import Marker, MarkerArray
 
 
+def scan_points(msg: LaserScan, transform):
+    if not math.isfinite(msg.angle_min) or not math.isfinite(msg.angle_increment):
+        return
+
+    point = PointStamped()
+    point.header = msg.header
+
+    for i, distance in enumerate(msg.ranges):
+        if not math.isfinite(distance) or not msg.range_min <= distance <= msg.range_max:
+            continue
+
+        angle = msg.angle_min + i * msg.angle_increment
+        point.point.x = distance * math.cos(angle)
+        point.point.y = distance * math.sin(angle)
+        point.point.z = 0.0
+        mapped = do_transform_point(point, transform).point
+        yield i, mapped
+
+
 class TFMapping(Node):
     """Print transformed scan points and optionally accumulate them for RViz."""
 
@@ -52,19 +71,9 @@ class TFMapping(Node):
             self.get_logger().warning(f'TF not ready: {exc}', throttle_duration_sec=2.0)
             return
 
-        point = PointStamped()
-        point.header = msg.header
         coordinates = []
         valid_points = 0
-        for i, distance in enumerate(msg.ranges):
-            if not math.isfinite(distance) or not msg.range_min <= distance <= msg.range_max:
-                continue
-
-            angle = msg.angle_min + i * msg.angle_increment
-            point.point.x = distance * math.cos(angle)
-            point.point.y = distance * math.sin(angle)
-            point.point.z = 0.0
-            mapped = do_transform_point(point, transform).point
+        for i, mapped in scan_points(msg, transform):
             valid_points += 1
 
             if self.log_points:
