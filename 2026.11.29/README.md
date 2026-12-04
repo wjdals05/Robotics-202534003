@@ -37,8 +37,7 @@ rviz2
 RViz에서 **TF**를 추가한다. Fixed Frame이 `hello_base_link`이면 몸체가 화면 기준에 고정되어 오도메트리 원점 쪽이 움직인다. `hello_odom`으로 바꾸면 몸체와 센서가 원을 그리는 모습을 볼 수 있다.
 
 > **수업에서 강조한 점**  
-> 좌표에는 숫자와 기준 프레임이 함께 필요하다. RViz의 Fixed Frame을 바꿀 때는 어느 원점과 축을 화면에 고정했는지부터 확인한다.  
-> — 교수 설명 · 전사 6-1, 55~69줄과 121~129줄
+> 좌표에는 숫자와 기준 프레임이 함께 필요하다. RViz의 Fixed Frame을 바꿀 때는 어느 원점과 축을 화면에 고정했는지부터 확인한다.
 
 ## 2. 가짜 LaserScan에서 정사각형 찾기
 
@@ -146,3 +145,5 @@ RViz에서 **Map**을 추가하고 토픽을 `/map`으로, Fixed Frame을 `map`�
 
 **AMCL(Adaptive Monte Carlo Localization)**은 지도 위에서 파티클로 로봇 위치를 추정한다. 수업 영상에서는 벽과 스캔이 잘 맞으면서 후보가 모였고, 열린 공간에 들어가자 후보 분포가 넓어졌다. **보충** · ESS는 수업에서 소개한 재표본화 판단 기준이다. ROS 2 Jazzy의 Nav2 AMCL은 새 표본이 차지하는 자세 구간을 바탕으로 표본 수 한도를 계산한다. [Nav2 Jazzy AMCL 표본화 구현](https://raw.githubusercontent.com/ros-navigation/navigation2/jazzy/nav2_amcl/src/pf/pf.c)
 
+- **TF 코드 실습** · 가짜 스캔의 좌표 출력 실습은 제출을 다음 시간으로 연장했고, 이미 완성한 경우 당일 제출할 수 있다고 했다.
+- **다음 시간** · 지도 작성 이론은 다음 시간에 이어가기로 했다.
