@@ -53,7 +53,7 @@ ros2 topic echo /scan --once --qos-reliability best_effort
 `export`는 현재 터미널에 적용된다. 송신 노드와 수신 노드가 같은 도메인에 있어야 하며, 실습 도중 도메인 번호가 바뀌면 사용 중인 터미널마다 맞춘다.
 
 1. `/scan`을 구독하고 **스캔이 들어올 때** `scan_callback()`을 실행한다. 앞 실습의 리스너는 0.5초마다 점 하나를 변환했고, 이번에는 새 스캔이 계산을 시작하는 신호다.
-2. `ranges[i]`에서 거리 $r_i$를 읽는다. $i$번째 빔 각도는 $\theta_i=\text{angle\_min}+i\times\text{angle\_increment}$다. NaN, 무한대, 유효 거리 범위 밖의 값은 건너뛴다. 빔 번호 $i$는 원래 배열의 번호를 사용한다.
+2. `ranges[i]`에서 거리 $r_i$를 읽는다. $i$번째 빔 각도는 `θᵢ = angle_min + i × angle_increment`로 계산한다. NaN, 무한대, 유효 거리 범위 밖의 값은 건너뛴다. 빔 번호 $i$는 원래 배열의 번호를 사용한다.
 3. 라이다 기준으로 $x=r_i\cos\theta_i$, $y=r_i\sin\theta_i$, $z=0$을 구한다. `PointStamped`에 스캔의 기준 프레임과 시각을 담고, TF로 `hello_base_link` 또는 `hello_odom` 기준으로 바꾼다.
 4. 빔 번호와 XYZ를 로그에 출력한다. 수업 스캔에는 **8개 빔**이 있었고 간격은 **45°**였다. 높이는 같고 평면의 윤곽은 정사각형이었다. 마지막에 RViz의 TF와 LaserScan을 켜 화면과 비교했다.
 
@@ -145,6 +145,4 @@ RViz에서 **Map**을 추가하고 토픽을 `/map`으로, Fixed Frame을 `map`�
 **후보가 사라지는 문제** · 대칭 구조에서 우연히 한 후보가 반복해서 뽑히면 다른 위치의 가능성이 사라질 수 있다. 수업에서는 지터링(복제된 후보에 작은 변화 추가), 누적 분포를 이용한 systematic resampling, 가중치가 얼마나 쏠렸는지 보여 주는 **ESS(유효 표본 수)**, 새로운 후보 추가를 살펴봤다.
 
 **AMCL(Adaptive Monte Carlo Localization)**은 지도 위에서 파티클로 로봇 위치를 추정한다. 수업 영상에서는 벽과 스캔이 잘 맞으면서 후보가 모였고, 열린 공간에 들어가자 후보 분포가 넓어졌다. **보충** · ESS는 수업에서 소개한 재표본화 판단 기준이다. ROS 2 Jazzy의 Nav2 AMCL은 새 표본이 차지하는 자세 구간을 바탕으로 표본 수 한도를 계산한다. [Nav2 Jazzy AMCL 표본화 구현](https://raw.githubusercontent.com/ros-navigation/navigation2/jazzy/nav2_amcl/src/pf/pf.c)
-
-
 
