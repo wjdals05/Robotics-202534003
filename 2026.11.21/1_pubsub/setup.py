@@ -1,11 +1,11 @@
-from setuptools import find_packages, setup
+from setuptools import setup
 
-package_name = '1_pubsub'
+package_name = 'pubsub_intro'
 
 setup(
     name=package_name,
     version='0.0.0',
-    packages=find_packages(exclude=['test']),
+    packages=[package_name],
     data_files=[
         ('share/ament_index/resource_index/packages',
             ['resource/' + package_name]),
@@ -24,8 +24,8 @@ setup(
     },
     entry_points={
         'console_scripts': [
-            'talker = 1_pubsub.talker:main',   # 수정
-            'listener = 1_pubsub.listener:main'
+            'talker = pubsub_intro.talker:main',   # 수정
+            'listener = pubsub_intro.listener:main'
         ],
     },
 )
