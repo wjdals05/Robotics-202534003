@@ -264,17 +264,5 @@ Gazebo에는 로봇과 실제 장애물 배치를, RViz2에는 추정 위치·Li
 
 203과 205는 시작점 이상에 대한 단서다. 잘못된 추정 위치가 지도 안의 빈 공간이면 계획이 성공할 수 있고, NavFn은 시작 위치가 벽에 걸친 경우에도 항상 205를 내지는 않는다. 또한 208은 실제 통로가 막혀도 발생한다. 이 설계는 208만으로 AMCL을 초기화하는 상황을 피하지만, 208만 반환되는 위치 오류를 자동으로 복구하는 범위에는 한계가 있다. 서비스 응답과 회전 완료 이후에도 AMCL 수렴은 지도와 스캔의 정합 및 실제 도착 위치로 판단한다. [NavFn 구현](https://api.nav2.org/nav2-jazzy/html/navfn__planner_8cpp_source.html)
 
-강사 저장소의 원본 XML 세 파일과 제공된 원본의 Git 해시가 일치한다. 6절 결과는 Gazebo의 실행 로그와 위치 기록을 바탕으로 작성했다.
 
-**수업 자료** · 강사 `Project02/README.md` 2~16줄과 94~135줄, `수업가이드.ipynb` 42번, 12월 6일 `로보틱스 AI 8-2.txt` 221~223줄과 245~263줄.
-
-## 9. 제출 자료
-
-| 항목 | 포함 파일 |
-| --- | --- |
-| 수정한 Behavior Tree | [nav_to.xml](colcon_ws/src/11_bt/behavior_trees/edit/nav_to.xml) |
-| 실제 시연 영상 | [위치 복구](assets/position_recovery.webm) · [임시 장애물 복구](assets/obstacle_recovery.webm) |
-| 실제 화면 캡처 | [Groot2 MainTree](assets/groot2_main_tree.png) · [Gazebo 월드 전경](assets/gazebo_world_overview.png) · [Gazebo·RViz2 준비 화면](assets/gazebo_rviz_ready.png) |
-| 시연 영상의 마지막 프레임 | [위치 복구 도착](assets/position_recovery_result.png) · [임시 장애물 복구 도착](assets/obstacle_recovery_result.png) |
-| 실행에 필요한 파일 | [ROS 2 패키지·Launch·YAML·지도·월드·모델](colcon_ws/src) |
 
