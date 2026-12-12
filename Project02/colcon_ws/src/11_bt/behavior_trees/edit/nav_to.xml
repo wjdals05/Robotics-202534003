@@ -1,0 +1,67 @@
+<root BTCPP_format="4" main_tree_to_execute="MainTree">
+  <BehaviorTree ID="MainTree">
+    <!-- One global localization attempt per execution, outside the obstacle loop. -->
+    <RecoveryNode name="RetryAfterPoseRecovery" number_of_retries="1">
+      <RecoveryNode name="RetryAfterObstacleRecovery" number_of_retries="2">
+        <PipelineSequence name="NavigateWithReplanning">
+          <ControllerSelector selected_controller="{selected_controller}" default_controller="FollowPath" topic_name="controller_selector"/>
+          <PlannerSelector selected_planner="{selected_planner}" default_planner="GridBased" topic_name="planner_selector"/>
+          <RateController hz="1.0">
+            <RecoveryNode name="RetryGlobalPlan" number_of_retries="1">
+              <ComputePathToPose goal="{goal}" path="{path}" planner_id="{selected_planner}" error_code_id="{compute_path_error_code}"/>
+              <Sequence name="RefreshGlobalOnce">
+                <Fallback>
+                  <WouldAPlannerRecoveryHelp error_code="{compute_path_error_code}"/>
+                  <AreErrorCodesPresent error_code="{compute_path_error_code}" error_codes_to_check="205"/>
+                </Fallback>
+                <ClearEntireCostmap service_name="global_costmap/clear_entirely_global_costmap"/>
+              </Sequence>
+            </RecoveryNode>
+          </RateController>
+          <RecoveryNode name="RetryTracking" number_of_retries="1">
+            <FollowPath path="{path}" controller_id="{selected_controller}" error_code_id="{follow_path_error_code}"/>
+            <Sequence name="YieldToMovingObstacle">
+              <WouldAControllerRecoveryHelp error_code="{follow_path_error_code}"/>
+              <Wait wait_duration="1.5"/>
+              <ClearEntireCostmap service_name="local_costmap/clear_entirely_local_costmap"/>
+            </Sequence>
+          </RecoveryNode>
+        </PipelineSequence>
+        <ReactiveFallback name="InterruptObstacleRecovery">
+          <GoalUpdated/>
+          <Fallback name="ChooseByFailure">
+            <Sequence name="PlanStillBlocked">
+              <WouldAPlannerRecoveryHelp error_code="{compute_path_error_code}"/>
+              <RoundRobin name="ObserveThenRescan">
+                <Wait wait_duration="2.0"/>
+                <Spin spin_dist="1.57" time_allowance="10.0" error_code_id="{spin_error_code}"/>
+              </RoundRobin>
+            </Sequence>
+            <Sequence name="TrackingStillBlocked">
+              <AreErrorCodesPresent error_code="{compute_path_error_code}" error_codes_to_check="0"/>
+              <WouldAControllerRecoveryHelp error_code="{follow_path_error_code}"/>
+              <RoundRobin name="ManeuverLocally">
+                <BackUp backup_dist="0.15" backup_speed="0.08" time_allowance="10.0" error_code_id="{backup_error_code}"/>
+                <Spin spin_dist="1.57" time_allowance="10.0" error_code_id="{spin_error_code}"/>
+              </RoundRobin>
+            </Sequence>
+          </Fallback>
+        </ReactiveFallback>
+      </RecoveryNode>
+      <ReactiveFallback name="InterruptPoseRecovery">
+        <GoalUpdated/>
+        <Sequence name="SuspectStartPose">
+          <Fallback name="StartOutsideOrOccupied">
+            <AreErrorCodesPresent error_code="{compute_path_error_code}" error_codes_to_check="203"/>
+            <AreErrorCodesPresent error_code="{compute_path_error_code}" error_codes_to_check="205"/>
+          </Fallback>
+          <ReinitializeGlobalLocalization service_name="reinitialize_global_localization" server_timeout="1000"/>
+          <Spin spin_dist="3.14" time_allowance="20.0" error_code_id="{spin_error_code}"/>
+          <Wait wait_duration="1.0"/>
+          <ClearEntireCostmap service_name="local_costmap/clear_entirely_local_costmap"/>
+          <ClearEntireCostmap service_name="global_costmap/clear_entirely_global_costmap"/>
+        </Sequence>
+      </ReactiveFallback>
+    </RecoveryNode>
+  </BehaviorTree>
+</root>

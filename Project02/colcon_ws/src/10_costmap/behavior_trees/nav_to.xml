@@ -1,0 +1,32 @@
+<root BTCPP_format="4" main_tree_to_execute="ClassNavigateToPose">
+  <BehaviorTree ID="ClassNavigateToPose">
+    <RecoveryNode name="NavigateAndRecover" number_of_retries="3">
+      <PipelineSequence name="PlanAndFollow">
+        <RateController hz="1.0">
+          <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased"
+                             error_code_id="{compute_path_error_code}"/>
+        </RateController>
+        <FollowPath path="{path}" controller_id="FollowPath"
+                    error_code_id="{follow_path_error_code}"/>
+      </PipelineSequence>
+      <ReactiveFallback name="RecoverUnlessGoalChanges">
+        <GoalUpdated/>
+        <Sequence>
+          <Fallback>
+            <WouldAPlannerRecoveryHelp error_code="{compute_path_error_code}"/>
+            <WouldAControllerRecoveryHelp error_code="{follow_path_error_code}"/>
+          </Fallback>
+          <RoundRobin name="ClassRecoveryActions">
+            <Sequence name="WaitAndRefreshCostmaps">
+              <Wait wait_duration="2.0"/>
+              <ClearEntireCostmap service_name="local_costmap/clear_entirely_local_costmap"/>
+              <ClearEntireCostmap service_name="global_costmap/clear_entirely_global_costmap"/>
+            </Sequence>
+            <Spin spin_dist="0.785" error_code_id="{spin_error_code}"/>
+            <BackUp backup_dist="0.15" backup_speed="0.08" error_code_id="{backup_error_code}"/>
+          </RoundRobin>
+        </Sequence>
+      </ReactiveFallback>
+    </RecoveryNode>
+  </BehaviorTree>
+</root>

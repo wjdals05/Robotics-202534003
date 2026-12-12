@@ -1,0 +1,52 @@
+"""Spawn the stock Burger and bridge its Gazebo topics."""
+
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument
+from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
+from launch_ros.actions import Node
+from launch_ros.substitutions import FindPackageShare
+
+
+def generate_launch_description():
+    world = LaunchConfiguration('gazebo_world_name')
+    clock_topic = ['/world/', world, '/clock']
+    model_path = PathJoinSubstitution([
+        FindPackageShare('turtlebot3_gazebo'), 'models', 'turtlebot3_burger', 'model.sdf',
+    ])
+    bridge_params = PathJoinSubstitution([
+        FindPackageShare('6_gazebo'), 'config', 'turtlebot3_burger_bridge.yaml',
+    ])
+    x_pose = LaunchConfiguration('x_pose')
+    y_pose = LaunchConfiguration('y_pose')
+
+    start_gazebo_ros_spawner_cmd = Node(
+        package='ros_gz_sim',
+        executable='create',
+        arguments=[
+            '-world', world,
+            '-name', 'burger',
+            '-file', model_path,
+            '-x', x_pose,
+            '-y', y_pose,
+            '-z', '0.01',
+            '-Y', LaunchConfiguration('yaw'),
+        ],
+        output='screen',
+    )
+    start_gazebo_ros_bridge_cmd = Node(
+        package='ros_gz_bridge',
+        executable='parameter_bridge',
+        parameters=[{'config_file': bridge_params}],
+        arguments=[[*clock_topic, '@rosgraph_msgs/msg/Clock[gz.msgs.Clock']],
+        remappings=[(clock_topic, '/clock')],
+        output='screen',
+    )
+
+    return LaunchDescription([
+        DeclareLaunchArgument('gazebo_world_name', default_value='dqn'),
+        DeclareLaunchArgument('x_pose', default_value='-2.0'),
+        DeclareLaunchArgument('y_pose', default_value='-0.5'),
+        DeclareLaunchArgument('yaw', default_value='0.0'),
+        start_gazebo_ros_spawner_cmd,
+        start_gazebo_ros_bridge_cmd,
+    ])
