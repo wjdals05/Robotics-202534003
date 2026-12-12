@@ -1,0 +1,547 @@
+#include <unistd.h>
+#include <cstdint>
+
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+#include "esp_err.h"
+#include "esp_log.h"
+
+#include "driver/uart.h"
+
+#include <uros_network_interfaces.h>
+
+#include <rcl/rcl.h>
+#include <rclc/rclc.h>
+
+#include <std_msgs/msg/int32.h>
+
+#include <rmw_microros/rmw_microros.h>
+
+
+namespace
+{
+
+#define LIDAR_RX 16
+
+
+constexpr char TAG[] = "lidar_mcu";
+constexpr size_t ROS_DOMAIN_ID = 본인_도메인_숫자;
+
+
+// LiDAR UART 설정
+constexpr uart_port_t LIDAR_UART = UART_NUM_2;
+constexpr int LIDAR_BAUD = 230400;
+
+
+// 방향별 거리값을 publish할 publisher
+rcl_publisher_t front_publisher;
+rcl_publisher_t right_publisher;
+rcl_publisher_t back_publisher;
+rcl_publisher_t left_publisher;
+
+
+// 방향별 거리값을 담을 ROS message
+std_msgs__msg__Int32 front_message;
+std_msgs__msg__Int32 right_message;
+std_msgs__msg__Int32 back_message;
+std_msgs__msg__Int32 left_message;
+
+
+// LiDAR packet은 총 47바이트
+uint8_t packet[47];
+
+// 0~359도 각도별 거리값을 저장
+uint16_t distances[360] = {0};
+
+// LiDAR가 한 바퀴 돌았는지 확인하기 위해 이전 각도를 저장
+float previous_angle = -1.0f;
+
+
+/**
+ * @brief rcl/rclc 함수의 반환값을 검사하는 치명적 오류 처리 매크로.
+ *
+ * 전달된 함수 fn을 실행하고 반환값이 RCL_RET_OK가 아니면
+ * 현재 실행 중인 FreeRTOS task를 종료한다.
+ *
+ * 주로 node, publisher 등의 초기화처럼
+ * 실패했을 때 이후 실행을 계속하기 어려운 함수에 사용한다.
+ *
+ * @param fn rcl_ret_t 타입의 반환값을 가지는 rcl/rclc 함수 호출식
+ */
+#define RCCHECK(fn)                           \
+    do {                                      \
+        rcl_ret_t rc = (fn);                  \
+        if (rc != RCL_RET_OK) {               \
+            vTaskDelete(nullptr);             \
+        }                                     \
+    } while (0)
+
+
+/**
+ * @brief rcl/rclc 함수의 반환값을 무시하는 비치명적 오류 처리 매크로.
+ *
+ * 전달된 함수 fn을 실행하고 반환값을 rc에 저장하지만,
+ * 함수 실행이 실패하더라도 현재 task를 종료하지 않고 계속 실행한다.
+ *
+ * 주로 publish처럼 일시적으로 실패해도
+ * 프로그램 전체를 종료할 필요가 없는 함수에 사용한다.
+ *
+ * @param fn rcl_ret_t 타입의 반환값을 가지는 rcl/rclc 함수 호출식
+ */
+#define RCSOFTCHECK(fn)                       \
+    do {                                      \
+        rcl_ret_t rc = (fn);                  \
+        (void)rc;                             \
+    } while (0)
+
+
+/**
+ * @brief low byte와 high byte를 하나의 16비트 정수로 합친다.
+ *
+ * LiDAR는 거리와 각도 값을 low byte, high byte 순서로 전송하므로
+ * high byte를 8비트 왼쪽으로 이동시킨 뒤 low byte와 합친다.
+ *
+ * @param low  하위 8비트
+ * @param high 상위 8비트
+ *
+ * @return 두 바이트를 합친 16비트 정수
+ */
+uint16_t read_uint16(uint8_t low, uint8_t high) {
+    return static_cast<uint16_t>(
+        low | (static_cast<uint16_t>(high) << 8)
+    );
+}
+
+
+/**
+ * @brief LiDAR와 통신하기 위한 ESP32 UART를 초기화한다.
+ *
+ * UART2를 230400 baud, 8N1 방식으로 설정하고
+ * GPIO 16을 LiDAR RX 입력으로 사용한다.
+ */
+void lidar_uart_init() {
+    uart_config_t config = {};
+
+    config.baud_rate = LIDAR_BAUD;                // 통신 속도: 230400 baud
+    config.data_bits = UART_DATA_8_BITS;          // data bit: 8
+    config.parity = UART_PARITY_DISABLE;          // parity 사용 안 함
+    config.stop_bits = UART_STOP_BITS_1;          // stop bit: 1
+    config.flow_ctrl = UART_HW_FLOWCTRL_DISABLE;  // hardware flow control 사용 안 함
+    config.source_clk = UART_SCLK_DEFAULT;        // 기본 UART clock 사용
+
+
+    // UART2 driver 설치 및 RX buffer 크기 설정
+    ESP_ERROR_CHECK(
+        uart_driver_install(LIDAR_UART, 2048, 0, 0, nullptr, 0));
+
+
+    // 위에서 지정한 UART 통신 설정 적용
+    ESP_ERROR_CHECK(
+        uart_param_config(LIDAR_UART, &config));
+
+
+    // UART2 RX를 GPIO 16에 연결
+    // TX, RTS, CTS는 사용하지 않음
+    ESP_ERROR_CHECK(
+        uart_set_pin(
+            LIDAR_UART,
+            UART_PIN_NO_CHANGE,
+            LIDAR_RX,
+            UART_PIN_NO_CHANGE,
+            UART_PIN_NO_CHANGE));
+}
+
+
+/**
+ * @brief UART에서 지정한 길이만큼의 데이터를 모두 읽는다.
+ *
+ * uart_read_bytes()는 요청한 길이보다 적은 데이터만 반환할 수 있으므로
+ * 필요한 데이터가 모두 수신될 때까지 반복해서 읽는다.
+ *
+ * @param buffer 수신 데이터를 저장할 buffer
+ * @param length 읽어야 할 byte 수
+ *
+ * @return 모든 데이터를 읽으면 true, 중간에 timeout이 발생하면 false
+ */
+bool read_exact(uint8_t *buffer, size_t length) {
+    size_t received = 0;
+
+    while (received < length) {
+        int count = uart_read_bytes(
+            LIDAR_UART,
+            buffer + received,         // 아직 채우지 않은 buffer 위치
+            length - received,         // 남은 byte 수
+            pdMS_TO_TICKS(20));        // 최대 20ms 대기
+
+        if (count <= 0) {
+            return false;
+        }
+
+        received += static_cast<size_t>(count);
+    }
+
+    return true;
+}
+
+
+/**
+ * @brief UART에서 LiDAR packet 하나를 찾아 읽는다.
+ *
+ * LiDAR packet은 0x54, 0x2C로 시작한다.
+ * 두 header byte를 찾으면 나머지 45바이트를 읽어
+ * 총 47바이트의 packet을 완성한다.
+ *
+ * @return packet 하나를 정상적으로 읽으면 true, 실패하면 false
+ */
+bool read_lidar_packet() {
+    uint8_t value;
+
+    while (true) {
+
+        // UART에서 한 byte씩 읽으면서 packet의 첫 byte를 찾는다
+        int count = uart_read_bytes(
+            LIDAR_UART,
+            &value,
+            1,
+            pdMS_TO_TICKS(20));
+
+        if (count != 1) {
+            return false;
+        }
+
+
+        // packet의 첫 byte는 항상 0x54
+        if (value != 0x54) {
+            continue;
+        }
+
+
+        uint8_t second;
+
+        // 두 번째 byte 읽기
+        if (!read_exact(&second, 1)) {
+            return false;
+        }
+
+
+        // 두 번째 byte는 0x2C
+        if (second != 0x2C) {
+            continue;
+        }
+
+
+        // 이미 확인한 두 header byte를 packet에 저장
+        packet[0] = 0x54;
+        packet[1] = 0x2C;
+
+
+        // header 2바이트를 제외한 나머지 45바이트 수신
+        return read_exact(&packet[2], 45);
+    }
+}
+
+
+/**
+ * @brief 수신한 LiDAR packet의 거리 데이터를 각도별로 저장한다.
+ *
+ * packet에 들어 있는 시작 각도, 끝 각도와 12개의 거리값을 이용해
+ * 각 측정점의 각도를 계산하고 distances 배열에 저장한다.
+ *
+ * 이전 각도가 300도 이상이고 현재 각도가 60도 미만이면
+ * 360도에서 0도로 넘어온 것으로 보고 한 바퀴 완료로 판단한다.
+ *
+ * @return LiDAR가 한 바퀴 완료되었으면 true, 아니면 false
+ */
+bool process_packet() {
+    // 시작 각도와 끝 각도는 각각 2바이트
+    uint16_t start_raw = read_uint16(packet[4], packet[5]);
+    uint16_t end_raw = read_uint16(packet[42], packet[43]);
+
+    // 각도값은 실제 각도의 100배로 들어오므로 100으로 나눈다
+    float start_angle = start_raw / 100.0f;
+    float end_angle = end_raw / 100.0f;
+
+    // 360도 -> 0도 경계를 넘어가는 packet 처리
+    if (end_angle < start_angle) {
+        end_angle += 360.0f;
+    }
+
+    // 한 packet에는 12개 측정점이 있으므로 시작점과 끝점 사이를 11구간으로 나눈다
+    float angle_step = (end_angle - start_angle) / 11.0f;
+
+    bool scan_complete = false;
+
+    for (int i = 0; i < 12; i++) {
+
+        // 각 측정점은 distance 2바이트 + confidence 1바이트로 구성
+        int index = 6 + i * 3;
+
+        // 현재 측정점의 거리값
+        uint16_t distance = read_uint16(packet[index], packet[index + 1]);
+
+        // 현재 측정점이 어느 각도에 해당하는지 계산
+        float angle = start_angle + angle_step * i;
+
+        if (angle >= 360.0f) {
+            angle -= 360.0f;
+        }
+
+        // 360도에서 0도로 넘어오면 한 바퀴 완료
+        if (previous_angle > 300.0f && angle < 60.0f) {
+            scan_complete = true;
+        }
+
+        // float 각도를 가장 가까운 정수 각도로 반올림
+        int degree = static_cast<int>(angle + 0.5f);
+
+        if (degree >= 360) {
+            degree = 0;
+        }
+
+        // 0은 유효하지 않은 거리값으로 보고 저장하지 않는다
+        if (distance > 0) {
+            distances[degree] = distance;
+        }
+
+        previous_angle = angle;
+    }
+
+    return scan_complete;
+}
+
+
+/**
+ * @brief target 각도 주변 +/-3도에서 가장 가까운 거리값을 찾는다.
+ *
+ * 정확히 한 각도의 값만 사용하지 않고 target 주변 7개 각도를 확인하여
+ * 0이 아닌 거리값 중 가장 작은 값을 반환한다.
+ *
+ * @param target 확인할 중심 각도
+ *
+ * @return 주변 +/-3도에서 가장 가까운 거리값(mm)
+ */
+uint16_t get_distance_around(int target) {
+    uint16_t min_distance = 0;
+
+    for (int offset = -3; offset <= 3; offset++) {
+        int angle = target + offset;
+
+        // -1도는 359도처럼 처리
+        if (angle < 0) {
+            angle += 360;
+        }
+
+        // 360도는 0도처럼 처리
+        if (angle >= 360) {
+            angle -= 360;
+        }
+
+        uint16_t distance = distances[angle];
+
+        if (distance > 0 &&
+            (min_distance == 0 || distance < min_distance)) {
+            min_distance = distance;
+        }
+    }
+
+    return min_distance;
+}
+
+
+/**
+ * @brief LiDAR 한 바퀴에서 얻은 전후좌우 거리값을 ROS topic으로 publish한다.
+ *
+ * LiDAR 장착 방향을 기준으로
+ * Front = 180도, Right = 270도, Back = 0도, Left = 90도로 사용한다.
+ *
+ * 각 방향 주변 +/-3도에서 가장 가까운 거리값을 구해
+ * std_msgs/msg/Int32 형태로 publish한다.
+ */
+void publish_lidar() {
+    // 방향별 거리값을 ROS message에 저장
+    front_message.data = get_distance_around(180);
+    right_message.data = get_distance_around(270);
+    back_message.data = get_distance_around(0);
+    left_message.data = get_distance_around(90);
+
+
+    // 앞쪽 거리 publish
+    RCSOFTCHECK(
+        rcl_publish(&front_publisher, &front_message, nullptr));
+
+
+    // 오른쪽 거리 publish
+    RCSOFTCHECK(
+        rcl_publish(&right_publisher, &right_message, nullptr));
+
+
+    // 뒤쪽 거리 publish
+    RCSOFTCHECK(
+        rcl_publish(&back_publisher, &back_message, nullptr));
+
+
+    // 왼쪽 거리 publish
+    RCSOFTCHECK(
+        rcl_publish(&left_publisher, &left_message, nullptr));
+}
+
+
+/**
+ * @brief LiDAR UART와 micro-ROS node를 초기화하고 거리 데이터를 publish하는 FreeRTOS task.
+ *
+ * LiDAR UART를 초기화한 뒤 micro-ROS node와 4개의 publisher를 생성한다.
+ * 이후 LiDAR packet을 계속 읽으면서 한 바퀴가 완료될 때마다
+ * 전후좌우 거리값을 각각 ROS topic으로 publish한다.
+ *
+ * @param argument FreeRTOS task 생성 시 전달되는 사용자 인자.
+ */
+void micro_ros_task(void *argument) {
+    (void)argument;
+
+
+    // LiDAR UART 초기화
+    lidar_uart_init();
+
+
+    // ROS 2 rcl 계층에서 사용할 기본 memory allocator 획득
+    rcl_allocator_t allocator = rcl_get_default_allocator();
+
+
+    // ROS 초기화 옵션 객체를 안전한 zero-initialized 상태로 생성
+    rcl_init_options_t init_options =
+        rcl_get_zero_initialized_init_options();
+
+
+    // init_options를 실제 사용 가능한 상태로 초기화
+    RCCHECK(
+        rcl_init_options_init(&init_options, allocator));
+
+
+    // init_options에 Domain ID 설정 추가
+    RCCHECK(
+        rcl_init_options_set_domain_id(&init_options, ROS_DOMAIN_ID));
+
+
+#ifdef CONFIG_MICRO_ROS_ESP_XRCE_DDS_MIDDLEWARE
+
+    // micro-ROS RMW 초기화 옵션
+    rmw_init_options_t *rmw_options =
+        rcl_init_options_get_rmw_init_options(&init_options);
+
+
+    // UDP로 접속할 micro-ROS Agent 주소 설정
+    RCCHECK(
+        rmw_uros_options_set_udp_address(
+            CONFIG_MICRO_ROS_AGENT_IP,
+            CONFIG_MICRO_ROS_AGENT_PORT,
+            rmw_options));
+
+#endif
+
+
+    // ROS node와 publisher가 사용할 공통 실행 환경 객체
+    rclc_support_t support;
+
+
+    // support 초기화 및 공통 실행 환경 준비
+    RCCHECK(
+        rclc_support_init_with_options(
+            &support,       // 초기화할 rclc support 객체
+            0,              // argc
+            nullptr,        // argv
+            &init_options,  // Domain ID, RMW, Agent 설정 등이 들어 있는 ROS 초기화 옵션
+            &allocator));   // ROS 객체 초기화에 사용할 memory allocator
+
+
+    // ROS node 객체
+    rcl_node_t node;
+
+
+    // ROS node 생성
+    RCCHECK(
+        rclc_node_init_default(
+            &node,
+            "lidar_mcu",
+            "",
+            &support));
+
+
+    // 앞쪽 거리 Publisher 생성
+    RCCHECK(
+        rclc_publisher_init_default(
+            &front_publisher,
+            &node,
+            ROSIDL_GET_MSG_TYPE_SUPPORT(std_msgs, msg, Int32),
+            "lidar/front_mm"));
+
+
+    // 오른쪽 거리 Publisher 생성
+    RCCHECK(
+        rclc_publisher_init_default(
+            &right_publisher,
+            &node,
+            ROSIDL_GET_MSG_TYPE_SUPPORT(std_msgs, msg, Int32),
+            "lidar/right_mm"));
+
+
+    // 뒤쪽 거리 Publisher 생성
+    RCCHECK(
+        rclc_publisher_init_default(
+            &back_publisher,
+            &node,
+            ROSIDL_GET_MSG_TYPE_SUPPORT(std_msgs, msg, Int32),
+            "lidar/back_mm"));
+
+
+    // 왼쪽 거리 Publisher 생성
+    RCCHECK(
+        rclc_publisher_init_default(
+            &left_publisher,
+            &node,
+            ROSIDL_GET_MSG_TYPE_SUPPORT(std_msgs, msg, Int32),
+            "lidar/left_mm"));
+
+
+    // 초기화 완료 로그
+    ESP_LOGI(TAG, "LiDAR Publishers Initialized");
+    ESP_LOGI(TAG, "Publishing: /lidar/front_mm");
+    ESP_LOGI(TAG, "Publishing: /lidar/right_mm");
+    ESP_LOGI(TAG, "Publishing: /lidar/back_mm");
+    ESP_LOGI(TAG, "Publishing: /lidar/left_mm");
+
+
+    // LiDAR packet을 계속 읽고 한 바퀴가 완료될 때마다 거리값 publish
+    while (true) {
+
+        // 정상적인 packet 하나가 수신되지 않았으면 다시 시도
+        if (!read_lidar_packet()) {
+            continue;
+        }
+
+        // packet 처리 중 한 바퀴 완료가 감지되면 전후좌우 거리 publish
+        if (process_packet()) {
+            publish_lidar();
+        }
+    }
+}
+
+} // namespace
+
+
+extern "C" void app_main(void)
+{
+    // Wi-Fi 네트워크 인터페이스를 초기화하고 연결
+    ESP_ERROR_CHECK(
+        uros_network_interface_initialize());
+
+
+    // micro-ROS 로직을 FreeRTOS task로 등록
+    xTaskCreate(
+        micro_ros_task,                   // 실행할 함수
+        "micro_ros_task",                 // task 이름
+        CONFIG_MICRO_ROS_APP_STACK,       // 스택 크기
+        nullptr,                          // 함수에 넘길 인자
+        CONFIG_MICRO_ROS_APP_TASK_PRIO,   // 우선순위
+        nullptr);                         // task handle 저장 안 함
+}

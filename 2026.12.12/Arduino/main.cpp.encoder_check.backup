@@ -1,0 +1,433 @@
+#include <cstdint>
+
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+#include "esp_err.h"
+#include "esp_log.h"
+#include "esp_attr.h"
+
+#include "driver/gpio.h"
+
+#include <uros_network_interfaces.h>
+
+#include <rcl/rcl.h>
+#include <rclc/rclc.h>
+#include <rclc/executor.h>
+
+#include <std_msgs/msg/int32.h>
+#include <std_msgs/msg/float32.h>
+
+#include <rmw_microros/rmw_microros.h>
+
+
+namespace
+{
+
+#define RL_ENC_A 18
+#define RL_ENC_B 13
+
+
+constexpr char TAG[] = "encoder_mcu";
+constexpr size_t ROS_DOMAIN_ID = 본인_도메인_숫자;
+
+
+// Encoder 1회전당 pulse 수
+constexpr int PULSE_PER_REV = 2083;
+
+// A/B상의 상승/하강 edge를 모두 세므로 실제 count는 pulse의 4배 (4x Quadrature Decoding)
+constexpr int COUNT_PER_REV = PULSE_PER_REV * 4;
+
+
+// Encoder count와 회전각을 publish할 publisher
+rcl_publisher_t count_publisher;
+rcl_publisher_t degree_publisher;
+
+
+// ROS message
+std_msgs__msg__Int32 count_message;
+std_msgs__msg__Float32 degree_message;
+
+
+// interrupt에서 변경되는 encoder 값
+volatile int32_t encoder_count = 0;
+volatile uint8_t previous_state = 0;
+
+
+// interrupt와 task에서 encoder_count에 동시에 접근하지 않도록 보호
+portMUX_TYPE encoder_mux = portMUX_INITIALIZER_UNLOCKED;
+
+
+// 이전 A/B 상태와 현재 A/B 상태를 이용해 정방향이면 +1, 역방향이면 -1을 결정한다
+const int8_t transition_table[16] = {
+     0, -1,  1,  0,
+     1,  0,  0, -1,
+    -1,  0,  0,  1,
+     0,  1, -1,  0
+};
+
+
+/**
+ * @brief rcl/rclc 함수의 반환값을 검사하는 치명적 오류 처리 매크로.
+ *
+ * 전달된 함수 fn을 실행하고 반환값이 RCL_RET_OK가 아니면
+ * 현재 실행 중인 FreeRTOS task를 종료한다.
+ *
+ * 주로 node, publisher, timer, executor 등의 초기화처럼
+ * 실패했을 때 이후 실행을 계속하기 어려운 함수에 사용한다.
+ *
+ * @param fn rcl_ret_t 타입의 반환값을 가지는 rcl/rclc 함수 호출식
+ */
+#define RCCHECK(fn)                           \
+    do {                                      \
+        rcl_ret_t rc = (fn);                  \
+        if (rc != RCL_RET_OK) {               \
+            vTaskDelete(nullptr);             \
+        }                                     \
+    } while (0)
+
+
+/**
+ * @brief rcl/rclc 함수의 반환값을 무시하는 비치명적 오류 처리 매크로.
+ *
+ * 전달된 함수 fn을 실행하고 반환값을 rc에 저장하지만,
+ * 함수 실행이 실패하더라도 현재 task를 종료하지 않고 계속 실행한다.
+ *
+ * 주로 publish처럼 일시적으로 실패해도
+ * 프로그램 전체를 종료할 필요가 없는 함수에 사용한다.
+ *
+ * @param fn rcl_ret_t 타입의 반환값을 가지는 rcl/rclc 함수 호출식
+ */
+#define RCSOFTCHECK(fn)                       \
+    do {                                      \
+        rcl_ret_t rc = (fn);                  \
+        (void)rc;                             \
+    } while (0)
+
+
+/**
+ * @brief Encoder A/B상의 변화가 발생할 때 호출되는 interrupt 함수.
+ *
+ * 현재 A/B 상태와 이전 A/B 상태를 비교하여
+ * Encoder가 어느 방향으로 움직였는지 판단하고 count를 증가 또는 감소시킨다.
+ *
+ * @param argument interrupt handler에 전달되는 사용자 인자.
+ */
+void IRAM_ATTR encoder_isr(void *argument)
+{
+    (void)argument;
+
+    // A를 상위 bit, B를 하위 bit로 사용하여 현재 상태를 2bit 값으로 만든다
+    uint8_t current_state =
+        (gpio_get_level(static_cast<gpio_num_t>(RL_ENC_A)) << 1) |
+        gpio_get_level(static_cast<gpio_num_t>(RL_ENC_B));
+
+    // 이전 상태 2bit + 현재 상태 2bit를 합쳐 transition table index 생성
+    uint8_t transition =
+        static_cast<uint8_t>((previous_state << 2) | current_state);
+
+    portENTER_CRITICAL_ISR(&encoder_mux);
+
+    // 회전 방향에 따라 count를 +1 또는 -1
+    encoder_count += transition_table[transition];
+
+    previous_state = current_state;
+
+    portEXIT_CRITICAL_ISR(&encoder_mux);
+}
+
+
+/**
+ * @brief Encoder A/B 입력 핀과 GPIO interrupt를 초기화한다.
+ *
+ * A상과 B상의 상승/하강 edge가 발생할 때마다
+ * encoder_isr()이 호출되도록 설정한다.
+ */
+void encoder_init()
+{
+    gpio_config_t config = {};
+
+    config.pin_bit_mask =
+        (1ULL << RL_ENC_A) |
+        (1ULL << RL_ENC_B);
+
+    config.mode = GPIO_MODE_INPUT;
+    config.pull_up_en = GPIO_PULLUP_DISABLE;
+    config.pull_down_en = GPIO_PULLDOWN_DISABLE;
+
+    // LOW -> HIGH, HIGH -> LOW 변화를 모두 감지
+    config.intr_type = GPIO_INTR_ANYEDGE;
+
+    ESP_ERROR_CHECK(
+        gpio_config(&config));
+
+
+    // 시작 시점의 A/B 상태 저장
+    previous_state =
+        static_cast<uint8_t>(
+            (gpio_get_level(static_cast<gpio_num_t>(RL_ENC_A)) << 1) |
+            gpio_get_level(static_cast<gpio_num_t>(RL_ENC_B)));
+
+
+    // GPIO interrupt service 설치
+    ESP_ERROR_CHECK(
+        gpio_install_isr_service(0));
+
+
+    // A상 변화 시 encoder_isr 실행
+    ESP_ERROR_CHECK(
+        gpio_isr_handler_add(
+            static_cast<gpio_num_t>(RL_ENC_A),
+            encoder_isr,
+            nullptr));
+
+
+    // B상 변화 시 encoder_isr 실행
+    ESP_ERROR_CHECK(
+        gpio_isr_handler_add(
+            static_cast<gpio_num_t>(RL_ENC_B),
+            encoder_isr,
+            nullptr));
+}
+
+
+/**
+ * @brief ROS timer 만료 시 Encoder count와 회전각을 publish하는 callback 함수.
+ *
+ * interrupt에서 누적된 Encoder count를 가져오고,
+ * count를 이용해 모터의 회전각을 계산한다.
+ *
+ * 계산된 값은 각각
+ * /encoder/rear_left/count와 /encoder/rear_left/degree topic으로 publish한다.
+ *
+ * @param timer          callback을 발생시킨 ROS timer 객체의 포인터
+ * @param last_call_time 이전 callback 호출과 관련된 시간 정보(ns).
+ */
+void timer_callback(
+    rcl_timer_t *timer,
+    int64_t last_call_time)
+{
+    (void)last_call_time;
+
+    if (timer == nullptr) {
+        return;
+    }
+
+
+    int32_t current_count;
+
+    // interrupt가 count를 변경하는 동안 값을 읽지 않도록 보호
+    portENTER_CRITICAL(&encoder_mux);
+    current_count = encoder_count;
+    portEXIT_CRITICAL(&encoder_mux);
+
+
+    // 현재 encoder count 저장
+    count_message.data = current_count;
+
+    // count를 회전각(degree)으로 변환
+    degree_message.data =
+        static_cast<float>(current_count) * 360.0f /
+        static_cast<float>(COUNT_PER_REV);
+
+
+    // Encoder count publish
+    RCSOFTCHECK(
+        rcl_publish(
+            &count_publisher,
+            &count_message,
+            nullptr));
+
+
+    // Encoder 회전각 publish
+    RCSOFTCHECK(
+        rcl_publish(
+            &degree_publisher,
+            &degree_message,
+            nullptr));
+}
+
+
+/**
+ * @brief Encoder와 micro-ROS node를 초기화하고 주기적으로 데이터를 publish하는 FreeRTOS task.
+ *
+ * Encoder GPIO interrupt를 초기화한 뒤
+ * micro-ROS node, publisher, timer, executor를 생성한다.
+ *
+ * 100ms마다 timer callback을 실행하여
+ * Encoder count와 회전각을 ROS topic으로 publish한다.
+ *
+ * @param argument FreeRTOS task 생성 시 전달되는 사용자 인자.
+ */
+void micro_ros_task(void *argument)
+{
+    (void)argument;
+
+
+    // Encoder GPIO 및 interrupt 초기화
+    encoder_init();
+
+
+    // ROS node/executor가 사용할 공통 실행 환경 객체
+    rclc_support_t support;
+
+
+    // ROS 2 rcl 계층에서 사용할 기본 memory allocator 획득
+    rcl_allocator_t allocator =
+        rcl_get_default_allocator();
+
+
+    // ROS 초기화 옵션 객체를 안전한 zero-initialized 상태로 생성
+    rcl_init_options_t init_options =
+        rcl_get_zero_initialized_init_options();
+
+
+    // init_options를 실제 사용 가능한 상태로 초기화
+    RCCHECK(
+        rcl_init_options_init(
+            &init_options,
+            allocator));
+
+
+    // init_options에 Domain ID 설정 추가
+    RCCHECK(
+        rcl_init_options_set_domain_id(
+            &init_options,
+            ROS_DOMAIN_ID));
+
+
+#ifdef CONFIG_MICRO_ROS_ESP_XRCE_DDS_MIDDLEWARE
+
+    // micro-ROS RMW 초기화 옵션
+    rmw_init_options_t *rmw_options =
+        rcl_init_options_get_rmw_init_options(&init_options);
+
+
+    // UDP로 접속할 micro-ROS Agent 주소 설정
+    RCCHECK(
+        rmw_uros_options_set_udp_address(
+            CONFIG_MICRO_ROS_AGENT_IP,
+            CONFIG_MICRO_ROS_AGENT_PORT,
+            rmw_options));
+
+#endif
+
+
+    // support 초기화 및 공통 실행 환경 준비
+    RCCHECK(
+        rclc_support_init_with_options(
+            &support,       // 초기화할 rclc support 객체
+            0,              // argc
+            nullptr,        // argv
+            &init_options,  // Domain ID, RMW, Agent 설정 등이 들어 있는 ROS 초기화 옵션
+            &allocator));   // ROS 객체 초기화에 사용할 memory allocator
+
+
+    // ROS node 객체
+    rcl_node_t node;
+
+
+    // ROS node 생성
+    RCCHECK(
+        rclc_node_init_default(
+            &node,
+            "encoder_mcu",
+            "",
+            &support));
+
+
+    // Encoder count Publisher 생성
+    RCCHECK(
+        rclc_publisher_init_default(
+            &count_publisher,
+            &node,
+            ROSIDL_GET_MSG_TYPE_SUPPORT(std_msgs, msg, Int32),
+            "encoder/rear_left/count"));
+
+
+    // Encoder 회전각 Publisher 생성
+    RCCHECK(
+        rclc_publisher_init_default(
+            &degree_publisher,
+            &node,
+            ROSIDL_GET_MSG_TYPE_SUPPORT(std_msgs, msg, Float32),
+            "encoder/rear_left/degree"));
+
+
+    // ROS timer 객체
+    rcl_timer_t timer;
+
+
+    // 100ms마다 Encoder 값을 publish
+    constexpr unsigned int timer_period_ms = 100;
+
+
+    // 100ms 주기의 ROS timer 생성
+    RCCHECK(
+        rclc_timer_init_default(
+            &timer,
+            &support,
+            RCL_MS_TO_NS(timer_period_ms),
+            timer_callback));
+
+
+    // callback을 실행할 executor 객체
+    rclc_executor_t executor;
+
+
+    // executor 초기화
+    RCCHECK(
+        rclc_executor_init(
+            &executor,
+            &support.context,  // executor가 사용할 ROS context
+            1,                 // executor가 관리할 handle 개수: timer 1개
+            &allocator));
+
+
+    // timer를 executor에 등록
+    RCCHECK(
+        rclc_executor_add_timer(
+            &executor,
+            &timer));
+
+
+    // ROS message 초기값
+    count_message.data = 0;
+    degree_message.data = 0.0f;
+
+
+    // 로그 출력
+    ESP_LOGI(TAG, "Encoder Node Initialized");
+    ESP_LOGI(TAG, "Publishing: /encoder/rear_left/count");
+    ESP_LOGI(TAG, "Publishing: /encoder/rear_left/degree");
+
+
+    // 등록된 timer를 확인하고 실행 가능한 callback이 있으면 처리
+    while (true) {
+        rclc_executor_spin_some(
+            &executor,
+            RCL_MS_TO_NS(100));
+
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+}
+
+} // namespace
+
+
+extern "C" void app_main(void)
+{
+    // Wi-Fi 네트워크 인터페이스를 초기화하고 연결
+    ESP_ERROR_CHECK(
+        uros_network_interface_initialize());
+
+
+    // micro-ROS 로직을 FreeRTOS task로 등록
+    xTaskCreate(
+        micro_ros_task,                   // 실행할 함수
+        "micro_ros_task",                 // task 이름
+        CONFIG_MICRO_ROS_APP_STACK,       // 스택 크기
+        nullptr,                          // 함수에 넘길 인자
+        CONFIG_MICRO_ROS_APP_TASK_PRIO,   // 우선순위
+        nullptr);                         // task handle 저장 안 함
+}
