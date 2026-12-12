@@ -33,10 +33,19 @@ def generate_launch_description():
         ],
         output='screen',
     )
-    start_gazebo_ros_bridge_cmd = Node(
+    # In Jazzy, a bridge added by a CLI argument can prevent loading config_file.
+    topics_bridge = Node(
         package='ros_gz_bridge',
         executable='parameter_bridge',
+        name='gazebo_topics_bridge',
         parameters=[{'config_file': bridge_params}],
+        output='screen',
+    )
+
+    clock_bridge = Node(
+        package='ros_gz_bridge',
+        executable='parameter_bridge',
+        name='gazebo_clock_bridge',
         arguments=[[*clock_topic, '@rosgraph_msgs/msg/Clock[gz.msgs.Clock']],
         remappings=[(clock_topic, '/clock')],
         output='screen',
@@ -48,5 +57,6 @@ def generate_launch_description():
         DeclareLaunchArgument('y_pose', default_value='-0.5'),
         DeclareLaunchArgument('yaw', default_value='0.0'),
         start_gazebo_ros_spawner_cmd,
-        start_gazebo_ros_bridge_cmd,
+        topics_bridge,
+        clock_bridge,
     ])

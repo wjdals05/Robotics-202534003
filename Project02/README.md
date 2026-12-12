@@ -2,9 +2,11 @@
 
 **김정민 · 202534003** | ROS 2 Jazzy · Gazebo Harmonic · TurtleBot3 Burger
 
-Gazebo의 `custom_world`에서 TurtleBot3 Burger가 경로 계획 또는 경로 추종에 실패했을 때, Nav2가 오류에 맞는 복구 행동을 실행한 뒤 같은 목표에 다시 접근하도록 설계했다. 
+Gazebo의 `custom_world`에서 TurtleBot3 Burger가 경로 계획 또는 경로 추종에 실패했을 때, Nav2가 원인에 따라 다른 복구 행동을 선택하도록 Behavior Tree를 수정했다. 초기 위치를 잘못 지정한 경우에는 AMCL을 재초기화했고, 임시 장애물로 경로가 막힌 경우에는 위치 추정을 유지한 채 대기하고 회전했다. 두 시연 모두 처음 지정한 목표까지 주행을 재개했고 RViz2에서 `reached`를 확인했다.
 
-[수정 트리](colcon_ws/src/11_bt/behavior_trees/edit/nav_to.xml) · [원본 트리](colcon_ws/src/11_bt/behavior_trees/original/navigate_to_pose_w_replanning_and_recovery.xml) · [복구 분기 모의 실행](assets/recovery_checks.gif) · [검사 코드](checks/check_recovery.py)
+[수정 트리](colcon_ws/src/11_bt/behavior_trees/edit/nav_to.xml) · [원본 트리](colcon_ws/src/11_bt/behavior_trees/original/navigate_to_pose_w_replanning_and_recovery.xml) · [모의 검사 결과](#5-모의-검사-결과) · [검사 코드](checks/check_recovery.py)
+
+[실행 방법](#4-실행-방법) · [수정 전후 비교](#6-gazebo-실험과-비교) · [위치 복구 시연](#시연-1-잘못된-초기-위치-복구) · [장애물 복구 시연](#시연-2-임시-장애물-제거-후-주행-재개) · [제출 파일](#9-제출-자료)
 
 ## 1. 문제와 설계 근거
 
@@ -26,15 +28,35 @@ NavFn은 AMCL이 추정한 현재 위치에서 목표까지 전역 경로를 계
 
 ## 2. 수정한 Behavior Tree
 
-![수정된 Behavior Tree 전체 구조](assets/bt_tree.png)
+![Groot2에서 연 nav_to.xml의 MainTree 전체](assets/groot2_main_tree.png)
 
-위 그림은 수정한 XML의 44개 노드를 시각화한 구조도다. 왼쪽 아래의 두 `RecoveryNode`에서 시작해 주행, 장애물 복구, 위치 복구의 세 하위 트리로 이어진다. [확대 가능한 HTML 보기](assets/tree.html)
+Groot2에서 수정한 `nav_to.xml`의 `MainTree`를 열어 캡처했다. 왼쪽의 `RetryAfterPoseRecovery`에서 위쪽 가지를 따라가면 주행과 장애물 복구가, 아래쪽 가지를 따라가면 위치 복구가 보인다. [Groot2 캡처 원본](assets/groot2_main_tree.png)과 [노드별 설정값](colcon_ws/src/11_bt/behavior_trees/edit/nav_to.xml)을 함께 확인할 수 있다.
 
 ### 정상 주행
 
 1. `ControllerSelector`와 `PlannerSelector`가 사용할 플러그인을 정한다. 기본값은 각각 `FollowPath`, `GridBased`다.
 2. `ComputePathToPose`가 목표 `{goal}`을 읽어 경로 `{path}`를 블랙보드에 기록한다. `RateController`의 설정 주파수는 1 Hz다.
 3. `FollowPath`가 경로를 받아 MPPI로 속도 명령을 계산한다. `PipelineSequence`는 추종 도중에도 앞쪽 계획 노드를 다시 실행할 수 있다. 각 서버는 실패 원인을 `{compute_path_error_code}`와 `{follow_path_error_code}`에 기록한다.
+
+### 복구를 세 단계로 나눈 이유
+
+```text
+RetryAfterPoseRecovery (위치 복구 1회)
+├── RetryAfterObstacleRecovery (장애물 복구 후 주행 재시도 3회)
+│   ├── NavigateWithReplanning (경로 계획과 추종)
+│   │   ├── RetryGlobalPlan (계획 단계 재시도 1회)
+│   │   └── RetryTracking (추종 단계 재시도 1회)
+│   └── InterruptObstacleRecovery
+│       ├── GoalUpdated
+│       └── ChooseByFailure (계획 차단 / 추종 차단)
+└── InterruptPoseRecovery
+    ├── GoalUpdated
+    └── SuspectStartPose (203 또는 205에서 위치 복구)
+```
+
+1. **실패한 단계부터 복구한다.** 계획기가 복구 가능한 오류를 내면 Global Costmap을 지우고 같은 목표로 한 번 다시 계획한다. 시작점 점유 오류 `205`도 일시적인 장애물 관측에서 나올 수 있으므로 여기서 먼저 재계획한다. 추종기가 복구 가능한 오류를 내면 1.5초 동안 장애물이 움직일 시간을 준 뒤 Local Costmap을 지우고 추종을 다시 시도한다. 이렇게 하면 한 번의 센서 갱신으로 풀리는 실패에서 상위 복구까지 들어가는 일을 줄일 수 있다.
+2. **주행 실패가 이어지면 계획과 추종을 구분한다.** `ChooseByFailure`는 먼저 계획 오류를 본다. 통로가 막혀 있으면 2초 기다린 뒤 재계획하고, 다음 복구에서는 약 90° 회전한다. 계획이 성공했다는 코드 `0`과 복구 가능한 추종 오류가 함께 있을 때는 짧은 후진이나 회전으로 로봇 주변 상황을 바꾼다. 코드 `0`을 확인해 이전 추종 오류가 남아 있어도 현재 경로 계획이 실패한 상황에서 후진 분기를 선택하지 않도록 했다.
+3. **시작 위치 이상은 바깥에서 처리한다.** 시작점이 지도 밖이라는 `203`이나 Costmap 갱신 후에도 남는 `205`에서는 `SuspectStartPose`가 AMCL을 재초기화한다. 장애물만 관측된 경우에는 이미 얻은 위치 추정을 보존하는 편이 주행을 이어가는 데 유리하다. 위치 재초기화는 한 번으로 제한하고, 두 복구 분기의 앞에는 `GoalUpdated`를 둬 새 목표가 들어오면 현재 복구를 중단하고 그 목표를 처리하도록 했다.
 
 ### 실패 시 행동
 
@@ -47,7 +69,7 @@ NavFn은 AMCL이 추정한 현재 위치에서 목표까지 전역 경로를 계
 | 계획 시작점이 지도 범위 밖 또는 점유 상태 | 203 또는 205. 205는 Global Costmap 갱신 후 다시 계산한다. | AMCL 초기화 서비스를 요청하고 약 180° 회전한다. 1초 기다린 뒤 Local·Global Costmap을 차례로 갱신하고 원래 목표로 재계획한다. |
 | 목표가 지도 밖 또는 점유 상태 | 플래너가 204 또는 206을 반환한 경우 | 현재 복구 조건을 충족하지 않아 실패를 반환한다. 목표 위치를 유효한 곳으로 다시 지정해야 한다. |
 
-`RecoveryNode`는 주 행동이 실패했을 때 복구를 호출한다. 복구 분기가 성공하면 주 행동을 재시도한다. 안쪽 장애물 복구 노드의 재시도 한도는 2회, 바깥쪽 위치 복구 노드는 1회다. 계획과 추종의 내부 재시도는 각각 한 번이다. `RoundRobin`은 복구 행동 하나가 성공하면 주행으로 돌아가고, 다시 진입하면 다음 후보로 이어진다. 새 목표가 들어오면 `ReactiveFallback`의 `GoalUpdated`가 진행 중인 상위 복구를 중단할 수 있다. RViz의 Recoveries 표시값은 개별 복구 행동 집계이며 상위 노드의 재시도 한도와 별개다. [Jazzy RecoveryNode 구현](https://api.nav2.org/nav2-jazzy/html/recovery__node_8cpp_source.html) · [RoundRobin 구현](https://api.nav2.org/nav2-jazzy/html/round__robin__node_8cpp_source.html)
+`RecoveryNode`는 주 행동이 실패했을 때 복구를 호출한다. 복구 분기가 성공하면 주 행동의 첫 단계로 돌아가 같은 목표를 다시 시도한다. `RoundRobin`은 이번 복구에서 성공한 후보 뒤의 순서를 기억한다. 계획 실패가 이어지면 대기 → 회전 → 대기가 후보가 되며, 중간에 경로를 찾으면 바로 주행으로 이어진다. RViz2의 `Recoveries`는 Costmap 갱신과 회전 등 실제 복구 행동을 집계하므로 상위 노드의 재시도 한도와 수치가 다를 수 있다. [Jazzy RecoveryNode 구현](https://api.nav2.org/nav2-jazzy/html/recovery__node_8cpp_source.html) · [RoundRobin 구현](https://api.nav2.org/nav2-jazzy/html/round__robin__node_8cpp_source.html)
 
 ### 위치 복구가 실행되는 예
 
@@ -59,15 +81,15 @@ NavFn은 AMCL이 추정한 현재 위치에서 목표까지 전역 경로를 계
 <Wait wait_duration="1.0"/>
 ```
 
-서비스 응답 제한은 1,000 ms이며 회전 허용 시간은 20초다. 회전각 3.14 rad는 약 180°다. AMCL의 회전 갱신 기준 `update_min_a`는 0.2 rad이므로 회전하면서 새 관측을 반영할 기회가 생긴다. 1초 대기는 관측 반영을 위한 설정값이다. 위치 수렴 여부는 별도로 확인한다.
+서비스 응답 제한은 1,000 ms이며 회전 허용 시간은 20초다. AMCL 재초기화는 지도 전역에 위치 가설을 다시 분포시킨다. 그 상태에서 약 180° 회전하면 `update_min_a` 기준인 0.2 rad를 여러 차례 넘어 회전 중 LiDAR 관측으로 가설을 갱신할 수 있다. 1초 대기한 뒤 Local과 Global Costmap을 차례로 지운다. Local은 로봇 주변의 장애물을 다시 관측하고, Global은 보정된 지도 좌표계에서 장애물 위치를 반영한다. 이후 보정된 위치에서 기존 목표까지 경로를 계산한다. 서비스가 응답한 뒤에도 지도와 스캔의 정렬 및 Gazebo의 실제 이동으로 위치 복구 결과를 확인한다.
 
 ## 3. 환경과 파일
 
-대상 환경은 Ubuntu 24.04, ROS 2 Jazzy, Gazebo Harmonic이다. Nav2, TurtleBot3 Gazebo, ROS–Gazebo Bridge, Robot State Publisher, RViz2, colcon이 필요하다. Groot2는 편집과 캡처를 위해 사용한다. Gazebo 기본 바닥 모델은 Fuel 다운로드 또는 기존 캐시가 필요할 수 있다.
+대상 환경은 Ubuntu 24.04, ROS 2 Jazzy, Gazebo Harmonic이다. Nav2, TurtleBot3 Gazebo, ROS–Gazebo Bridge, Robot State Publisher, RViz2, colcon이 필요하다. Groot2는 편집과 캡처를 위해 사용한다. 기본 `custom_world`의 바닥은 월드 파일에 포함되어 Gazebo Fuel에 접속하지 않아도 시작된다.
 
 | 파일 | 역할 |
 | --- | --- |
-| [`6_gazebo/worlds/custom_world.world`](colcon_ws/src/6_gazebo/worlds/custom_world.world) | 시연 월드의 벽과 장애물 배치 |
+| [`6_gazebo/worlds/custom_world.world`](colcon_ws/src/6_gazebo/worlds/custom_world.world) | 내장 바닥과 시연 월드의 벽·장애물 배치 |
 | [`9_navigation/launch/my_nav_world.launch.py`](colcon_ws/src/9_navigation/launch/my_nav_world.launch.py) | 월드를 시작하고 Burger를 기본 위치 `(-2.0, -0.5)`, 방향 0 rad에 스폰 |
 | [`9_navigation/config/turtlebot3_burger_bridge.yaml`](colcon_ws/src/9_navigation/config/turtlebot3_burger_bridge.yaml) | LiDAR와 주행 관련 토픽을 Gazebo와 ROS 2 사이에서 연결. `/cmd_vel`은 `geometry_msgs/msg/Twist`로 전달 |
 | [`10_costmap/maps/custom_world.yaml`](colcon_ws/src/10_costmap/maps/custom_world.yaml) | PGM 지도 파일, 원점, 0.05 m 해상도 정의 |
@@ -76,13 +98,13 @@ NavFn은 AMCL이 추정한 현재 위치에서 목표까지 전역 경로를 계
 | [`11_bt/launch/nav_bringup_bt.launch.py`](colcon_ws/src/11_bt/launch/nav_bringup_bt.launch.py) | 설치된 `nav_to.xml`, `nav_thru.xml` 절대경로를 `RewrittenYaml`로 삽입하고 지도와 함께 Nav2에 전달 |
 | [`11_bt/setup.py`](colcon_ws/src/11_bt/setup.py) | XML, YAML과 Launch를 패키지 공유 디렉터리에 설치 |
 | [`6_gazebo/launch/my_world.launch.py`](colcon_ws/src/6_gazebo/launch/my_world.launch.py) | 월드 이름을 읽고 Gazebo 서버·GUI와 Robot State Publisher를 시작한다. 프로젝트 실행 시 9번 패키지의 스폰 파일로 연결한다. |
-| [`9_navigation/launch/spawn_my_burger_edit.launch.py`](colcon_ws/src/9_navigation/launch/spawn_my_burger_edit.launch.py) | [Burger SDF](colcon_ws/src/9_navigation/models/turtlebot3_burger/model.sdf)를 생성하고 해당 월드의 시계를 `/clock`으로 연결한다. |
+| [`9_navigation/launch/spawn_my_burger_edit.launch.py`](colcon_ws/src/9_navigation/launch/spawn_my_burger_edit.launch.py) | [Burger SDF](colcon_ws/src/9_navigation/models/turtlebot3_burger/model.sdf)를 생성한다. 센서·주행 토픽용 YAML 브리지와 월드별 `/clock` 브리지를 각각 실행한다. |
 | [`10_costmap/config/nav2_params.yaml`](colcon_ws/src/10_costmap/config/nav2_params.yaml) | 10번 실습의 기준 설정이다. 이 프로젝트에서는 11번 설정의 두 BT 경로를 실행 시 채운다. |
 | [`10_costmap/rviz/class_navigation.rviz`](colcon_ws/src/10_costmap/rviz/class_navigation.rviz) | 지도, 스캔, 입자 분포, 전역 경로 및 목표 입력 도구를 표시한다. |
 | [`11_bt/behavior_trees/edit`](colcon_ws/src/11_bt/behavior_trees/edit) | `nav2_tree_nodes.xml`은 Groot2의 노드 목록이며 `nav_thru.xml`은 다중 목표용이다. 단일 목표용 `nav_to.xml`을 수정했다. |
 | [`11_bt/package.xml`](colcon_ws/src/11_bt/package.xml) | 10번 패키지 및 Launch 관련 의존성을 선언한다. 각 패키지의 `resource` 파일은 ament 색인에 등록된다. |
 
-6번 패키지의 `spawn_burger.launch.py`와 자체 브리지 설정은 단독 월드 실습에 사용한다. 10번의 `class_navigation.launch.py`, 자체 BT와 좁은 통로용 `narrow_map` 및 `narrow_world`는 이전 실습용이다. 본 실험은 아래의 9번과 11번 런치 조합을 사용한다.
+6번 패키지의 `spawn_burger.launch.py`와 자체 브리지 설정은 단독 월드 실습에 사용한다. Jazzy의 `ros_gz_bridge` 1.0.25는 CLI에서 월드 시계를 먼저 등록하면 같은 프로세스의 `config_file`을 읽지 않는다. 두 스폰 런치 모두 별도 브리지 노드로 시계와 YAML 토픽을 연결한다. 10번의 `class_navigation.launch.py`, 자체 BT와 좁은 통로용 `narrow_map` 및 `narrow_world`는 이전 실습용이다. 본 실험은 아래의 9번과 11번 런치 조합을 사용한다.
 
 ### Costmap과 제어 설정
 
@@ -92,18 +114,22 @@ Global Costmap은 `map` 기준으로 정적 지도와 센서 장애물을 합쳐
 
 ## 4. 실행 방법
 
-압축을 푼 뒤 Ubuntu Bash에서 `Project02/colcon_ws`로 이동한다. 아래 터미널은 모두 같은 디렉터리에서 연다. 필요한 ROS 의존 패키지가 빠진 경우 `rosdep install --from-paths src --ignore-src -r -y`로 확인한다.
+세 터미널을 각각 저장소 루트에서 열고 아래 순서대로 실행한다. 터미널 1에서 빌드가 끝나고 Gazebo에 로봇이 나타나면 터미널 2를 실행한다. ROS 의존 패키지가 빠진 경우, Jazzy 환경을 불러온 뒤 빌드 전에 `rosdep install --from-paths src --ignore-src -r -y`를 실행한다.
 
 ```bash
 # 터미널 1 · 빌드와 Gazebo
+cd Project02/colcon_ws
 source /opt/ros/jazzy/setup.bash
 colcon build --symlink-install --packages-up-to 11_bt
 source install/setup.bash
 ros2 launch 9_navigation my_nav_world.launch.py
 ```
 
+시연 영상과 같은 중앙 시작점을 사용하려면 마지막 명령에 `x_pose:=-0.4 y_pose:=-0.5`를 추가한다.
+
 ```bash
 # 터미널 2 · Nav2 및 RViz2
+cd Project02/colcon_ws
 source /opt/ros/jazzy/setup.bash
 source install/setup.bash
 ros2 launch 11_bt nav_bringup_bt.launch.py rviz:=true
@@ -111,15 +137,18 @@ ros2 launch 11_bt nav_bringup_bt.launch.py rviz:=true
 
 ```bash
 # 터미널 3 · 적용 확인
+cd Project02/colcon_ws
 source /opt/ros/jazzy/setup.bash
 source install/setup.bash
 ros2 lifecycle get /bt_navigator
 ros2 param get /bt_navigator default_nav_to_pose_bt_xml
 ros2 service type /reinitialize_global_localization
 ros2 topic echo /clock --once
+ros2 topic echo /scan --once --field header
+ros2 topic echo /odom --once --field header
 ```
 
-`bt_navigator`가 `active`인지, XML 경로가 `11_bt/behavior_trees/edit/nav_to.xml`로 끝나는지 확인한다. AMCL 서비스 타입은 `std_srvs/srv/Empty`다. RViz에서 지도 또는 로봇이 비어 보이면 `/clock`과 `/scan` 수신, Fixed Frame `map`, `2D Pose Estimate`를 순서대로 확인한다.
+Gazebo 서버만 실행할 때는 첫 번째 런치에 `gui:=false`를 전달한다. `bt_navigator`가 `active`인지, XML 경로가 `11_bt/behavior_trees/edit/nav_to.xml`로 끝나는지 확인한다. AMCL 서비스 타입은 `std_srvs/srv/Empty`다. 목표를 보내기 전에 RViz에서 초기 자세를 지정하고 `bt_navigator`가 `active`가 될 때까지 기다린다. RViz에서 지도 또는 로봇이 비어 보이면 `/clock`과 `/scan` 수신, Fixed Frame `map`, `2D Pose Estimate`를 순서대로 확인한다.
 
 ### Groot2에서 트리 확인
 
@@ -134,7 +163,7 @@ Editor 설정에서 빈 포트를 XML에서 생략하는 옵션을 활성화한�
 python3 ../checks/check_recovery.py
 ```
 
-![오류 입력에 따른 복구 분기 모의 실행 5개 사례](assets/recovery_checks.gif)
+17개 중 대표적인 다섯 사례를 정리했다. 계획 오류가 203일 때와 208일 때의 첫 행동을 비교하면 위치 복구와 장애물 복구가 어떻게 구분되는지 알 수 있다.
 
 | 입력 조건 | 관찰한 모의 결과 | 해석 |
 | --- | --- | --- |
@@ -149,8 +178,8 @@ python3 ../checks/check_recovery.py
 | 실험 | 재현 절차 | 판단 기준 |
 | --- | --- | --- |
 | 정상 주행 | RViz에서 실제 스폰 위치에 `2D Pose Estimate`를 주고 +x 방향으로 드래그한다. 예시 목표 `(1.6, 1.0)`를 지정한다. | LiDAR와 지도 벽이 정렬되고, Gazebo 로봇이 목표 영역에 도달한다. |
-| 주행 중 장애물 | 목표를 보낸 뒤 Gazebo에서 경로 앞에 원기둥을 추가한다. 우회로가 있는 경우와 좁은 통로를 잠시 막았다가 여는 경우를 구분한다. | 실패 로그와 복구 행동을 확인한다. 복구 없이 재계획으로만 우회하면 일반 재계획 사례로 기록한다. |
-| 잘못된 시작 위치 | 로봇을 기본 좌표로 되돌리고 RViz에서 지도 오른쪽 바깥 예시 `(3.2, -0.5)`를 초기 자세로 준 뒤 지도 안에 목표를 지정한다. | 잘못 준 자세가 수락되고 플래너가 203을 반환했는지 확인한다. AMCL 복구 후 지도·스캔 정합이 개선되고, Gazebo에서도 같은 목표에 도달했는지 기록한다. |
+| 임시 장애물로 경로 차단 | `x_pose:=-0.4 y_pose:=-0.5`로 시작한다. 목표 `(1.6, 1.0)`을 보낸 직후 네 개의 벽으로 로봇 주변을 막고 시뮬레이션 시간으로 5초 뒤 벽을 제거한다. | 장애물이 비용 지도에 반영된 뒤 대기·회전과 같은 복구 행동이 실행되고, 벽이 사라진 뒤 같은 목표로 주행을 재개하는지 확인한다. |
+| 잘못된 시작 위치 | `x_pose:=-0.4 y_pose:=-0.5`로 시작한다. RViz에서 지도 오른쪽 바깥 `(3.2, -0.5)`를 초기 자세로 준 뒤 목표 `(0.6, -0.5)`를 지정한다. | 플래너 오류 203, AMCL 재초기화, 약 180°의 회전, 같은 목표에 대한 주행 재개를 확인한다. |
 | 지속 차단 | 장애물을 유지해 통로를 완전히 막고 같은 목표를 요청한다. | 재시도 한도 이후의 동작과 최종 Action 상태를 기록한다. |
 
 원본 BT를 시험할 때는 터미널 3에서 기존 목표를 끝내고 아래 첫 번째 목표를 보낸다. 로봇과 장애물 배치를 복원하고 같은 초기 자세를 준 뒤 두 번째 목표로 수정 BT를 시험한다.
@@ -163,21 +192,89 @@ ros2 action send_goal /navigate_to_pose nav2_msgs/action/NavigateToPose "{pose: 
 ros2 action send_goal /navigate_to_pose nav2_msgs/action/NavigateToPose "{pose: $POSE}" --feedback
 ```
 
+Ubuntu 24.04, ROS 2 Jazzy, Gazebo Harmonic 8.15.0, Nav2 1.3.14 환경에서 GUI 없이 실행했다. 잘못된 초기 자세는 `/initialpose`로 보냈다. 좌표 오차는 Nav2의 추정 위치와 별도로 Gazebo에서 읽은 로봇 위치와 목표 사이의 거리다.
+
 | 조건 | 원본 BT | 수정 BT |
 | --- | --- | --- |
-| 정상 출발 | 시뮬레이션 미측정 | 시뮬레이션 미측정 |
-| 위치 오류 | 시뮬레이션 미측정 | 시뮬레이션 미측정 |
-| 추가 장애물 | 시뮬레이션 미측정 | 시뮬레이션 미측정 |
+| 정상 출발 | 성공, 13.8초, 목표와 0.15 m | 성공, 12.7초, 목표와 0.22 m |
+| 기본 시작점에서 위치 오류 | 203으로 종료. 로봇은 출발 위치에 머물렀다. | 최초 시험에서 AMCL 재초기화와 회전에 성공하고 움직였으나, 추정 위치가 벽 가까이 이동하면서 208로 종료했다. |
+| 5초간 임시 장애물 | Costmap 갱신·회전·대기 후 성공, 17.0초, 목표와 0.26 m | 세 번째 복구에서 기다린 뒤 성공, 16.7초, 목표와 0.32 m |
 
-각 결과에 최초 오류, 실행된 복구, 첫 실패부터 주행을 재개할 때까지 걸린 시간, 최종 목표 도달 여부를 기록한다. 위치 오류 시연은 Gazebo의 실제 위치와 RViz의 추정 위치 및 스캔을 함께 촬영한다. 초기 자세를 다시 찍었거나 장애물을 제거한 경우에는 개입 시점을 적는다. 제출 영상과 Groot2 캡처에는 실제 실행 화면을 사용한다.
+시간은 목표를 보낸 시점부터의 시뮬레이션 시간이다. 장애물 실험에서는 `x_pose:=-0.4 y_pose:=-0.5`로 시작해 목표 `(1.6, 1.0)`을 보냈다. 로봇을 둘러싸는 네 개의 낮은 벽을 추가하고 5초 뒤 제거했다. 벽 중심은 시작점에서 네 방향으로 각각 0.58 m 떨어져 있고 두께는 0.10 m다. 재시도 한도가 2회였던 초기 트리는 벽을 제거한 직후에도 경로를 찾지 못해 208로 종료했다. 한도를 3회로 올리자 한 차례 더 대기하고 같은 목표에 대한 주행을 재개했다.
 
-## 7. 결과 해석과 한계
+중앙 시작점의 위치 오류 실험에서는 203이 발생한 뒤 AMCL 재초기화, 회전, 비용 지도 갱신이 실행됐다. Nav2는 16.7초에 성공을 반환했고, Gazebo의 정지 위치는 `(0.463, -0.417)`로 목표에서 0.16 m 떨어졌다.
+
+## 7. 시연 영상과 결과
+
+![Gazebo 월드와 RViz2의 Navigation 및 Localization 활성 상태](assets/gazebo_rviz_ready.png)
+
+Gazebo에는 로봇과 실제 장애물 배치를, RViz2에는 추정 위치·LiDAR 스캔·Costmap·내비게이션 상태를 표시했다. 위 캡처는 목표 전송 전의 준비 상태다. 두 시연은 중앙 시작점 `(-0.4, -0.5)`에서 각각 시작했으며, 영상 마지막의 `Feedback: reached`와 같은 실행의 Nav2 로그 `Goal succeeded`를 확인했다. [참고 프로젝트의 시연 구성](https://github.com/tngur0114/Robotics-202534102/blob/main/Project%232/README.md#72-수정-후-실험)
+
+<details>
+<summary>Gazebo 월드 전체와 RViz2 시작 화면</summary>
+
+![custom_world 전경과 RViz2 실행 준비 화면](assets/gazebo_world_overview.png)
+
+</details>
+
+| 시연 | 영상 길이 | RViz2 주행 시간 표시 | Recoveries | 최종 Action |
+| --- | --- | --- | --- | --- |
+| 초기 위치 오류 복구 | 36.9초 | 13초 | 4회 | 성공 |
+| 임시 장애물 복구 | 35.8초 | 14초 | 5회 | 성공 |
+
+두 영상은 6절의 비교 실험과 별도로 녹화했다. 각 영상 링크 아래의 도착 화면은 해당 녹화의 마지막 프레임이다. 아래 표의 시각은 영상 재생 기준으로 실행 로그와 대조해 약 1초 단위로 정리했다. RViz2의 주행 시간은 목표가 실행된 동안의 시뮬레이션 시간이다.
+
+위치 복구 영상의 RViz2 하단에는 Waypoint 선택 안내가 남아 있다. 이 시연은 단일 목표 액션 `NavigateToPose`로 실행했으며, 목표 도달은 `Feedback: reached`와 Nav2 로그의 `Goal succeeded`로 확인했다.
+
+### 시연 1. 잘못된 초기 위치 복구
+
+[위치 복구 영상 재생·다운로드](assets/position_recovery.webm)
+
+![위치 복구 영상의 마지막 장면. Gazebo 로봇이 멈춰 있고 RViz2에 reached가 표시된다](assets/position_recovery_result.png)
+
+| 영상 시각 | 화면과 로그에서 확인한 장면 |
+| --- | --- |
+| 00:00–00:06 | Gazebo 로봇과 RViz2의 지도·Costmap을 함께 표시한다. |
+| 약 00:07 | 잘못된 초기 위치 `(3.2, -0.5)`가 적용된다. Gazebo의 로봇이 제자리에 있는 동안 RViz2의 추정 위치와 Costmap이 지도 오른쪽으로 이동한다. |
+| 약 00:14 | 목표 `(0.6, -0.5)`를 전송한다. 로그에서 시작점이 지도 바깥이라는 계획 오류를 확인했고, AMCL 입자를 전역에 다시 분포시킨 뒤 3.14 rad 회전이 시작된다. |
+| 00:19–00:21 | 회전 후 대기를 거친 뒤 경로 추종이 시작된다. 로봇은 같은 목표를 향해 이동한다. |
+| 약 00:34 | RViz2의 `Feedback`이 `reached`로 바뀐다. 로그에서도 `Goal succeeded`가 확인된다. |
+
+이 경우의 첫 실패는 시작점 오류 `203`이다. 실제 로봇은 월드 안에 있었지만, 계획기는 잘못 추정된 위치를 출발점으로 받았다. `SuspectStartPose`가 AMCL 초기화와 회전 관측을 실행하고, 비용 지도를 갱신한 뒤 보정된 시작점으로 같은 목표에 대한 경로를 다시 계산했다.
+
+### 시연 2. 임시 장애물 제거 후 주행 재개
+
+[장애물 복구 영상 재생·다운로드](assets/obstacle_recovery.webm)
+
+![장애물 복구 영상의 마지막 장면. 임시 벽이 사라진 상태에서 RViz2에 reached가 표시된다](assets/obstacle_recovery_result.png)
+
+| 영상 시각 | 화면과 로그에서 확인한 장면 |
+| --- | --- |
+| 약 00:07 | 목표 `(1.6, 1.0)`를 전송한다. RViz2에 경로가 표시되고 추종을 시작한다. |
+| 약 00:09 | 로봇 주변에 만든 네 개의 임시 벽이 Gazebo에 보인다. RViz2의 Costmap에도 사각형 차단 영역이 나타나며 경로 계획이 실패한다. |
+| 00:09–00:15 | 로그에서 `Wait`와 1.57 rad의 `Spin`을 확인한다. 로봇 주변이 막혀 있는 동안 대기와 회전 복구가 실행된다. |
+| 00:15–00:17 | 시뮬레이션 시간 5초가 지난 뒤 벽을 제거한다. Costmap에서 차단이 해소되면서 같은 목표에 대한 경로 추종이 재개된다. |
+| 00:29–00:31 | Nav2 로그가 `Goal succeeded`를 기록하고, 영상에서 정지한 로봇과 `reached`를 확인한다. |
+
+위치는 유효한 상태였으므로 `PlanStillBlocked`가 장애물 복구를 선택했다. 벽을 제거한 뒤에도 직전 관측이 Costmap에 남아 잠시 계획이 실패했다. 이어진 갱신과 재계획에서 경로를 찾고 주행을 계속했다. 벽 제거는 실험 조건이며, 남아 있는 벽을 우회하는 실험은 별도의 조건이다.
+
+## 8. 결과 해석과 한계
 
 모의 검사에서 장애물 복구와 위치 복구가 서로 다른 조건으로 선택되는 것을 확인했다. 특히 203과 208의 첫 행동이 달라진다. 실제 복구 시간을 평가하려면 동일한 시작 위치와 목표, 장애물 배치에서 두 트리의 결과를 기록해야 한다.
 
 203과 205는 시작점 이상에 대한 단서다. 잘못된 추정 위치가 지도 안의 빈 공간이면 계획이 성공할 수 있고, NavFn은 시작 위치가 벽에 걸친 경우에도 항상 205를 내지는 않는다. 또한 208은 실제 통로가 막혀도 발생한다. 이 설계는 208만으로 AMCL을 초기화하는 상황을 피하지만, 208만 반환되는 위치 오류를 자동으로 복구하는 범위에는 한계가 있다. 서비스 응답과 회전 완료 이후에도 AMCL 수렴은 지도와 스캔의 정합 및 실제 도착 위치로 판단한다. [NavFn 구현](https://api.nav2.org/nav2-jazzy/html/navfn__planner_8cpp_source.html)
 
-강사 저장소의 원본 XML 세 파일과 제공된 원본의 Git 해시가 일치한다. 현재 실측 대기 항목은 Ubuntu에서의 Gazebo 시연 영상, Groot2 캡처와 실제 주행 기록이다.
+강사 저장소의 원본 XML 세 파일과 제공된 원본의 Git 해시가 일치한다. 6절 결과는 Gazebo의 실행 로그와 위치 기록을 바탕으로 작성했다.
 
 **수업 자료** · 강사 `Project02/README.md` 2~16줄과 94~135줄, `수업가이드.ipynb` 42번, 12월 6일 `로보틱스 AI 8-2.txt` 221~223줄과 245~263줄.
+
+## 9. 제출 자료
+
+| 항목 | 포함 파일 |
+| --- | --- |
+| 수정한 Behavior Tree | [nav_to.xml](colcon_ws/src/11_bt/behavior_trees/edit/nav_to.xml) |
+| 실제 시연 영상 | [위치 복구](assets/position_recovery.webm) · [임시 장애물 복구](assets/obstacle_recovery.webm) |
+| 실제 화면 캡처 | [Groot2 MainTree](assets/groot2_main_tree.png) · [Gazebo 월드 전경](assets/gazebo_world_overview.png) · [Gazebo·RViz2 준비 화면](assets/gazebo_rviz_ready.png) |
+| 시연 영상의 마지막 프레임 | [위치 복구 도착](assets/position_recovery_result.png) · [임시 장애물 복구 도착](assets/obstacle_recovery_result.png) |
+| 실행에 필요한 파일 | [ROS 2 패키지·Launch·YAML·지도·월드·모델](colcon_ws/src) |
 

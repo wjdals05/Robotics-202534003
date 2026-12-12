@@ -2,7 +2,7 @@
   <BehaviorTree ID="MainTree">
     <!-- One global localization attempt per execution, outside the obstacle loop. -->
     <RecoveryNode name="RetryAfterPoseRecovery" number_of_retries="1">
-      <RecoveryNode name="RetryAfterObstacleRecovery" number_of_retries="2">
+      <RecoveryNode name="RetryAfterObstacleRecovery" number_of_retries="3">
         <PipelineSequence name="NavigateWithReplanning">
           <ControllerSelector selected_controller="{selected_controller}" default_controller="FollowPath" topic_name="controller_selector"/>
           <PlannerSelector selected_planner="{selected_planner}" default_planner="GridBased" topic_name="planner_selector"/>
