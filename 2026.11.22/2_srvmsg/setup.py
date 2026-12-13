@@ -22,6 +22,7 @@ setup(
             'pytest',
         ],
     },
+    # ros2 run에서 쓰는 이름을 실제 파이썬 모듈의 main 함수와 연결한다.
     entry_points={
         'console_scripts': [
             'add_ints_client = 2_srvmsg.add_ints_client:main',

@@ -1,4 +1,3 @@
-
 # 로보틱스 AI 2주차 | 2026.11.22 (일)
 
 ## 오늘 배운 내용
@@ -80,3 +79,13 @@ custom_interfaces/Num sum
 - **요청**: `MoveRobot.srv`로 현재 자세와 이동 거리 한 개를 보낸다.
 - **서버가 하는 일**: 현재 방향으로 요청받은 거리만큼 직진했을 때의 새 좌표를 계산한다. 출발 위치가 같아도 바라보는 방향에 따라 도착점이 달라진다. 회전 명령은 없으므로 θ는 유지한다.
 - **응답**: 이동 후 자세와 성공 여부를 돌려준다. 수업의 가상 평면에서는 이동이 성공한다고 가정했다. 새 메시지와 서비스도 인터페이스 패키지의 `CMakeLists.txt`에 추가한다.
+
+## 설치한 패키지로 확인하기
+
+Ubuntu 24.04와 ROS 2 Jazzy에서 [루트 빌드 절차](../README.md)를 마친 뒤 각 터미널에서 설치 환경을 불러온다. 아래 명령은 각 행의 왼쪽을 먼저 실행한다.
+
+| 터미널 1 | 터미널 2 | 확인할 값 |
+| --- | --- | --- |
+| `ros2 launch 1_pubsub my_location.launch.py keyboard:=false` | `ros2 run 1_pubsub publisher` | w, w, d를 한 줄에 하나씩 입력하면 (1, 2) |
+| `ros2 run 2_srvmsg add_ints_server` | `ros2 run 2_srvmsg add_ints_client 4 5` | 9 |
+| `ros2 run 2_srvmsg move_robot_server` | `ros2 run 2_srvmsg move_robot_client 1 2 1.5707963267948966 2` | (1.00, 4.00, 1.57) |
