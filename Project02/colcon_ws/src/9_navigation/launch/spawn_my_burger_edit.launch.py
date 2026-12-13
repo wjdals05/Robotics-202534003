@@ -24,6 +24,7 @@ from launch_ros.actions import Node
 def generate_launch_description():
     package_share = get_package_share_directory('9_navigation')
     world = LaunchConfiguration('gazebo_world_name')
+    # 여기서는 Nav2가 발행하는 Twist를 받는다. SLAM 실습의 TwistStamped와 토픽 이름이 같아도 타입은 다르다.
     clock_topic = ['/world/', world, '/clock']
     model_folder = 'turtlebot3_burger'
     model_path = os.path.join(package_share, 'models', model_folder, 'model.sdf')
@@ -41,6 +42,7 @@ def generate_launch_description():
         'y_pose', default_value='0.0',
         description='Y coordinate of the robot in the Gazebo world')
 
+    # -x, -y는 월드 좌표(m), -Y는 수직축 주위의 초기 회전각(rad)이다.
     start_gazebo_ros_spawner_cmd = Node(
         package='ros_gz_sim',
         executable='create',

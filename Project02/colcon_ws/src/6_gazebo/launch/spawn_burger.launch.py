@@ -9,6 +9,7 @@ from launch_ros.substitutions import FindPackageShare
 
 def generate_launch_description():
     world = LaunchConfiguration('gazebo_world_name')
+    # 월드 전용 시계를 ROS의 /clock으로 연결해야 use_sim_time을 켠 노드들의 시간이 흐른다.
     clock_topic = ['/world/', world, '/clock']
     model_path = PathJoinSubstitution([
         FindPackageShare('turtlebot3_gazebo'), 'models', 'turtlebot3_burger', 'model.sdf',
@@ -19,6 +20,7 @@ def generate_launch_description():
     x_pose = LaunchConfiguration('x_pose')
     y_pose = LaunchConfiguration('y_pose')
 
+    # -x, -y는 월드 좌표(m), -Y는 수직축 주위의 초기 회전각(rad)이다.
     start_gazebo_ros_spawner_cmd = Node(
         package='ros_gz_sim',
         executable='create',

@@ -10,6 +10,7 @@ from launch_ros.substitutions import FindPackageShare
 
 
 def generate_launch_description():
+    # 6번 패키지의 월드에 9번의 로봇과 브리지를 넣는다. 지도 원점과 Gazebo의 초기 위치를 맞춰야 한다.
     gazebo_share = FindPackageShare('6_gazebo')
     return LaunchDescription([
         DeclareLaunchArgument(

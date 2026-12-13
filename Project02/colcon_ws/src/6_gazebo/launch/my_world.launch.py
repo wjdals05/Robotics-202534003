@@ -31,11 +31,13 @@ def start_world(context):
     world_element = ElementTree.parse(world).find('./world')
     if world_element is None or not world_element.get('name'):
         raise ValueError(f'Expected a named SDF world in {world}')
+    # SDF 안의 월드 이름은 파일 이름과 다를 수 있다. 이 이름으로 로봇 생성 서비스와 시계 토픽을 찾는다.
     world_name = world_element.get('name')
     gz_launch = PathJoinSubstitution([
         FindPackageShare('ros_gz_sim'), 'launch', 'gz_sim.launch.py',
     ])
     gui = IfCondition(LaunchConfiguration('gui'))
+    # 물리 서버는 항상 띄우고 gui 설정에 따라 화면을 별도 프로세스로 연다.
     gz_args = '-r -s -v2 '
     if not gui.evaluate(context):
         gz_args += '--headless-rendering '
