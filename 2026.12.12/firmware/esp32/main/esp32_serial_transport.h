@@ -11,6 +11,7 @@
 extern "C" {
 #endif
 
+// UART 방식의 micro-ROS 전송 함수다. 현재 Wi-Fi 실습에서는 main.cpp만 빌드한다.
 bool esp32_serial_open(
     struct uxrCustomTransport *transport);
 

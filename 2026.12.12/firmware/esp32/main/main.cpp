@@ -1,9 +1,11 @@
 #include <unistd.h>
 #include <inttypes.h>
+#include <cstring>
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
+#include "sdkconfig.h"
 #include "esp_err.h"
 #include "esp_log.h"
 
@@ -28,6 +30,7 @@ std_msgs__msg__Int32 publish_message;
 std_msgs__msg__Int32 command_message;
 
 constexpr char TAG[] = "micro_ros";
+// 11/21 토픽 실습과 마찬가지로 PC와 보드의 도메인이 같아야 한다. UDP 포트 8888은 Agent 접속용이다.
 constexpr size_t ROS_DOMAIN_ID = 13;
 
 
@@ -98,7 +101,8 @@ void timer_callback(
             nullptr)           // 별도의 RMW publisher allocation 정보 사용하지 않음
         );
 
-    ++publish_message.data;
+    // Int32의 마지막 값까지 발행하면 0부터 다시 시작해 부호 있는 정수의 오버플로를 피한다.
+    publish_message.data = publish_message.data == INT32_MAX ? 0 : publish_message.data + 1;
 }
 
 
@@ -129,7 +133,7 @@ void command_callback(const void *msg_in)
 
 /**
  * @brief micro-ROS node를 초기화하고 주기적으로 executor를 실행하는 FreeRTOS task.
- * 
+ *
  * 초기화가 끝난 뒤 무한 루프에서 executor를 반복 실행하여
  * timer callback 등의 ROS callback이 처리되도록 한다.
  *
@@ -140,7 +144,7 @@ void micro_ros_task(void *argument)
     (void)argument;
 
     // ROS node/executor가 사용할 공통 실행 환경 객체
-    rclc_support_t support;
+    rclc_support_t support{};
 
     // ROS 2 rcl 계층에서 사용할 기본 memory allocator 획득
     rcl_allocator_t allocator =
@@ -187,7 +191,7 @@ void micro_ros_task(void *argument)
             &allocator));   // ROS 객체 초기화에 사용할 memory allocator
 
     // ROS node 객체
-    rcl_node_t node;
+    rcl_node_t node = rcl_get_zero_initialized_node();
 
     // ROS node 생성
     RCCHECK(
@@ -207,7 +211,7 @@ void micro_ros_task(void *argument)
                 msg,
                 Int32),
             "esp32_int32"));   // publish할 topic 이름
-    
+
     // Subscriber 생성
     RCCHECK(
         rclc_subscription_init_default(
@@ -220,7 +224,7 @@ void micro_ros_task(void *argument)
             "esp32/cmd"));   // subscribe할 topic 이름
 
     // ROS timer 객체
-    rcl_timer_t timer;
+    rcl_timer_t timer = rcl_get_zero_initialized_timer();
 
     // timer의 주기(1000ms)
     constexpr unsigned int timer_period_ms = 1000;
@@ -234,7 +238,7 @@ void micro_ros_task(void *argument)
             timer_callback));
 
     // callback을 실행할 executor 객체
-    rclc_executor_t executor;
+    rclc_executor_t executor = rclc_executor_get_zero_initialized_executor();
 
     // executor 초기화
     RCCHECK(
@@ -249,7 +253,7 @@ void micro_ros_task(void *argument)
         rclc_executor_add_timer(
             &executor,
             &timer));
-    
+
     // subscriber를 executor에 등록
     RCCHECK(
         rclc_executor_add_subscription(
@@ -286,16 +290,26 @@ void micro_ros_task(void *argument)
 
 extern "C" void app_main(void)
 {
+    // 비워 둔 기본 설정으로 접속을 반복하지 않는다. 실제 값은 로컬 menuconfig에서만 입력한다.
+    if (!CONFIG_ESP_WIFI_SSID[0] || !CONFIG_MICRO_ROS_AGENT_IP[0] ||
+        std::strcmp(CONFIG_MICRO_ROS_AGENT_IP, "0.0.0.0") == 0) {
+        ESP_LOGE(TAG, "Configure Wi-Fi and the Agent IP with idf.py menuconfig");
+        return;
+    }
+
     // Wi-Fi 네트워크 인터페이스를 초기화하고 연결
     ESP_ERROR_CHECK(
         uros_network_interface_initialize());
 
     // micro-ROS 로직을 FreeRTOS task로 등록
-    xTaskCreate(
+    const BaseType_t created = xTaskCreate(
         micro_ros_task,                   // 실행할 함수
         "micro_ros_task",                 // task 이름
         CONFIG_MICRO_ROS_APP_STACK,       // 스택 크기 (기본: 16000 bytes)
         nullptr,                          // 함수에 넘길 인자
         CONFIG_MICRO_ROS_APP_TASK_PRIO,   // 우선순위 (기본: 5)
         nullptr);                         // task handle 저장 안 함
+    if (created != pdPASS) {
+        ESP_LOGE(TAG, "Cannot create the micro-ROS task");
+    }
 }

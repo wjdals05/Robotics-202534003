@@ -18,6 +18,7 @@ bool esp32_serial_open(
 {
     size_t *uart_port = (size_t *)transport->args;
 
+    // USB 직렬 통신용 115200 baud, 8N1 설정이다. LiDAR 전용 UART의 전송률과 혼동하지 않는다.
     uart_config_t uart_config = {
         .baud_rate = 115200,
         .data_bits = UART_DATA_8_BITS,
@@ -71,8 +72,6 @@ size_t esp32_serial_write(
     size_t length,
     uint8_t *error)
 {
-    (void)error;
-
     size_t *uart_port = (size_t *)transport->args;
 
     int written = uart_write_bytes(
@@ -80,6 +79,7 @@ size_t esp32_serial_write(
         (const char *)buffer,
         length);
 
+    if (error) *error = written < 0 ? 1 : 0;
     return written > 0 ? (size_t)written : 0;
 }
 
@@ -91,15 +91,16 @@ size_t esp32_serial_read(
     int timeout,
     uint8_t *error)
 {
-    (void)error;
-
     size_t *uart_port = (size_t *)transport->args;
 
     int received = uart_read_bytes(
         *uart_port,
         buffer,
         length,
-        pdMS_TO_TICKS(timeout));
+        timeout < 0 ? portMAX_DELAY : pdMS_TO_TICKS(timeout));
+
+    // 제한 시간 내 도착한 바이트가 0인 경우와 드라이버 오류(음수)를 구분한다.
+    if (error) *error = received < 0 ? 1 : 0;
 
     return received > 0 ? (size_t)received : 0;
 }

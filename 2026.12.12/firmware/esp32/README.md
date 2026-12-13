@@ -1,53 +1,14 @@
-| Supported Targets | ESP32 | ESP32-C2 | ESP32-C3 | ESP32-C5 | ESP32-C6 | ESP32-C61 | ESP32-H2 | ESP32-H21 | ESP32-H4 | ESP32-P4 | ESP32-S2 | ESP32-S3 | Linux |
-| ----------------- | ----- | -------- | -------- | -------- | -------- | --------- | -------- | --------- | -------- | -------- | -------- | -------- | ----- |
+# ESP32 Wi-Fi 통신 실습
 
-# Hello World Example
+[실습 순서와 토픽](../../README.md) · [소스](main/main.cpp) · [초기 설정](sdkconfig.defaults)
 
-Starts a FreeRTOS task to print "Hello World".
+수업 저장본의 `dependencies.lock`은 ESP-IDF 5.5.5와 micro-ROS 컴포넌트 24.0.0을 지정한다. ESP-IDF 개발 환경을 불러온 Ubuntu Bash에서 이 폴더로 이동한다.
 
-(See the README.md file in the upper level 'examples' directory for more information about examples.)
-
-## How to use example
-
-Follow detailed instructions provided specifically for this example.
-
-Select the instructions depending on Espressif chip installed on your development board:
-
-- [ESP32 Getting Started Guide](https://docs.espressif.com/projects/esp-idf/en/stable/get-started/index.html)
-- [ESP32-S2 Getting Started Guide](https://docs.espressif.com/projects/esp-idf/en/latest/esp32s2/get-started/index.html)
-
-
-## Example folder contents
-
-The project **hello_world** contains one source file in C language [hello_world_main.c](main/hello_world_main.c). The file is located in folder [main](main).
-
-ESP-IDF projects are built using CMake. The project build configuration is contained in `CMakeLists.txt` files that provide set of directives and instructions describing the project's source files and targets (executable, library, or both).
-
-Below is short explanation of remaining files in the project folder.
-
-```
-├── CMakeLists.txt
-├── pytest_hello_world.py      Python script used for automated testing
-├── main
-│   ├── CMakeLists.txt
-│   └── hello_world_main.c
-└── README.md                  This is the file you are currently reading
+```bash
+idf.py menuconfig
+idf.py build
 ```
 
-For more information on structure and contents of ESP-IDF projects, please refer to Section [Build System](https://docs.espressif.com/projects/esp-idf/en/latest/esp32/api-guides/build-system.html) of the ESP-IDF Programming Guide.
+메뉴에서 Wi-Fi 네트워크, 비밀번호, PC의 Agent IPv4 주소, 포트 8888을 설정한다. `0.0.0.0`은 미설정 상태다. 네트워크 정보는 로컬 `sdkconfig`에만 보관한다. 생성된 설정과 빌드 결과물은 커밋 대상에서 제외한다.
 
-## Troubleshooting
-
-* Program upload failure
-
-    * Hardware connection is not correct: run `idf.py -p PORT monitor`, and reboot your board to see if there are any output logs.
-    * The baud rate for downloading is too high: lower your baud rate in the `menuconfig` menu, and try again.
-
-## Technical support and feedback
-
-Please use the following feedback channels:
-
-* For technical queries, go to the [esp32.com](https://esp32.com/) forum
-* For a feature request or bug report, create a [GitHub issue](https://github.com/espressif/esp-idf/issues)
-
-We will get back to you as soon as possible.
+현재 펌웨어는 Wi-Fi를 사용한다. `esp32_serial_transport.c`는 UART 방식의 참고 코드다. `pytest_micro_ros.py`는 보드와 Agent가 준비된 상태에서 펌웨어의 노드 초기화 로그를 확인하는 테스트다. 실제 송수신은 PC 토픽과 보드 로그를 함께 확인한다.
