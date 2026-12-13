@@ -1,10 +1,6 @@
 # 로보틱스 AI 4주차 | 2026.12.06 (일)
 
-## 오늘 배운 내용
-
-- 저장한 지도와 **AMCL**을 사용해 출발 자세를 잡고, RViz에서 목표를 지정해 **Nav2**로 주행했다. 명령이 전달되지 않을 때 `/cmd_vel`의 메시지 타입을 확인했다.
-- **전역·지역 Costmap**에서 로봇 크기와 장애물 주변 여유를 표현하고, Dijkstra·A* 경로와 MPPI가 계산하는 주행 궤적을 살펴봤다.
-- **Behavior Tree**로 계획, 제어, 복구를 연결했다. 초기 자세 오류나 갑자기 생긴 장애물을 재현해서 복구 전후를 비교하는 과제를 받았다.
+RViz에서 목표 지점을 지정하였는데 경로가 표시되어도 로봇이 움직이지 않는 문제가 있었다. 확인해 보니 Nav2에서 보내는 속도와 Gazebo 브리지에서 받는 속도의 메시지 타입이 달랐다. 두 타입을 맞춘 뒤에는 로봇의 크기와 벽 주변의 비용 설정에 따라 경로가 어떻게 달라지는지 비교하였다.
 
 ---
 
@@ -55,7 +51,7 @@ ros2 lifecycle get /controller_server
 ros2 run tf2_ros tf2_echo map base_footprint
 ```
 
-**수업에서 적용한 수정** · `9_navigation`에 월드·스폰 런치, Burger 모델, 브리지 YAML을 넣었다. 스폰 런치가 `9_navigation/config/turtlebot3_burger_bridge.yaml`을 읽게 하고, 브리지의 `/cmd_vel` ROS 타입을 `Twist`로 바꿨다. 전날 회피 코드가 여전히 `TwistStamped`를 발행하는 구성에서는 같은 브리지를 사용할 때 타입을 다시 확인한다.
+`9_navigation`에 월드·스폰 런치, Burger 모델, 브리지 YAML을 넣었다. 스폰 런치가 `9_navigation/config/turtlebot3_burger_bridge.yaml`을 읽게 하고, 브리지의 `/cmd_vel` ROS 타입을 `Twist`로 바꿨다. 전날 회피 코드가 여전히 `TwistStamped`를 발행하는 구성에서는 같은 브리지를 사용할 때 타입을 다시 확인한다.
 
 ## 2. Costmap에서 로봇의 크기와 안전거리 보기
 
@@ -82,8 +78,7 @@ ros2 run tf2_ros tf2_echo map base_footprint
 | `cost_scaling_factor` | 장애물에서 멀어질 때 비용이 떨어지는 정도다. 큰 값은 비용을 더 가파르게 떨어뜨린다. |
 | `resolution` | 셀 하나의 크기. 작은 값은 벽과 곡선을 세밀하게 표현하고 계산할 셀 수를 늘린다. |
 
-> **수업에서 강조한 점**  
-> 실제로 통과할 수 있는 폭과 확보해야 할 여유를 함께 본다. 같은 시작점·목표에서 한 항목씩 바꾸고, 테스트에서 정한 값은 제출용 `nav2_params.yaml`에 반영한다.
+> 실제로 통과할 수 있는 폭과 확보해야 할 여유를 함께 본다. 같은 시작점·목표에서 한 항목씩 바꾸고, 테스트에서 정한 값은 `nav2_params.yaml`에 반영한다.
 
 `10_costmap`의 `nav_bringup_costmap.launch.py`는 패키지 내부의 설정 YAML을 읽는다. RViz에는 `/global_costmap/costmap`, `/local_costmap/costmap`과 발자국(footprint)을 추가하고, 색상표를 **Costmap**으로 고르면 비용 분포와 로봇 외곽을 함께 볼 수 있다.
 
@@ -127,13 +122,13 @@ ros2 run tf2_ros tf2_echo map base_footprint
 | **Parallel** | 여러 자식의 결과를 살피며, 설정된 성공·실패 개수에 따라 판단한다. |
 | **RecoveryNode** | 본 행동이 실패하면 복구 행동을 실행하고, 복구가 성공하면 본 행동을 다시 시도한다. 복구 실패나 재시도 한도 초과 시 종료한다. |
 
-**수업 실습** · **2D Pose Estimate**로 어긋난 초기 자세를 주거나, 시뮬레이터에서 경로를 장애물로 막아 실패를 재현한다. 기본 트리와 수정 트리에서 대기, 회전, 후진, Costmap 갱신 뒤 계획이 어떻게 재시도되는지 비교한다. 대칭 환경에서 자세가 크게 어긋나면 회전이나 후진만으로 위치가 맞지 않을 수 있다.
+**2D Pose Estimate**로 어긋난 초기 자세를 주거나, 시뮬레이터에서 경로를 장애물로 막아 실패를 재현한다. 기본 트리와 수정 트리에서 대기, 회전, 후진, Costmap 갱신 뒤 계획이 어떻게 재시도되는지 비교한다. 대칭 환경에서 자세가 크게 어긋나면 회전이나 후진만으로 위치가 맞지 않을 수 있다.
 
 ### Groot2에서 복구 트리 수정하기
 
 1. `11_bt`에 기본 XML을 보관할 폴더와 편집용 폴더를 둔다. Groot2에서 Nav2 노드 정의를 불러온 뒤 편집용 트리를 연다.
 2. 어느 조건에서 계획 또는 제어가 실패하는지 읽고, 그때 필요한 복구 행동을 부모 노드 아래에 연결한다. XML로 저장하고 `bt_navigator`가 실제로 그 경로를 읽는지 확인한다.
-3. 수업 실습의 수정본을 비교할 때는 워크스페이스에서 아래 명령으로 기본 실행과 복구 트리 실행을 번갈아 연다.
+3. 복구 동작을 비교하려면 워크스페이스에서 아래 명령으로 기본 실행과 복구 트리 실행을 번갈아 연다.
 
 ```bash
 ros2 launch 10_costmap class_navigation.launch.py
@@ -155,7 +150,7 @@ nano 9_navigation/config/turtlebot3_burger_bridge.yaml
 # /cmd_vel의 ros_type_name: TwistStamped → Twist. Nav2 속도 명령을 Gazebo에 전달한다.
 
 nano 9_navigation/launch/spawn_my_burger_edit.launch.py
-# 이후 수정본: 브리지 경로를 시스템 TurtleBot3 폴더 → 9_navigation/config/로 변경했다.
+# 브리지 경로를 시스템 TurtleBot3 폴더 → 9_navigation/config/로 변경했다.
 
 nano 10_costmap/launch/nav_bringup_costmap.launch.py
 # params_file: 10_costmap/config/nav2_params.yaml을 읽도록 변경했다.
@@ -165,26 +160,24 @@ nano 10_costmap/launch/nav_bringup_costmap.launch.py
 
 ```bash
 nano 10_costmap/config/nav2_params.yaml
-# global_costmap.robot_radius: 수업 Git 0.50 → 수정본 0.14 m. 좁은 통로의 가용 폭이 넓어진다.
-# local_costmap.robot_radius: 수업 Git 0.22 → 수정본 0.14 m. 지역 충돌 판정 범위가 줄어든다.
-# inflation_radius: 수업에서 0.1·0.4·1.5 m 시험, Git 0.70 m. 키우면 벽 주변 비용 영역이 넓어진다.
-# cost_scaling_factor: Git 3.0. 키우면 벽에서 멀어질 때 비용이 더 빠르게 내려간다.
+# global_costmap.robot_radius: 0.50 → 0.14 m. 좁은 통로의 가용 폭이 넓어진다.
+# local_costmap.robot_radius: 0.22 → 0.14 m. 지역 충돌 판정 범위가 줄어든다.
+# inflation_radius: 수업에서 0.1·0.4·1.5 m 시험, 현재 0.70 m. 키우면 벽 주변 비용 영역이 넓어진다.
+# cost_scaling_factor: 3.0. 키우면 벽에서 멀어질 때 비용이 더 빠르게 내려간다.
 # local_costmap.resolution: 수업 실험 0.05 → 0.01 m/cell. 코너 윤곽이 세밀해지고 셀 수가 늘어난다.
-# scan.marking/clearing: Git true. 새 장애물을 표시하고, 사라진 장애물의 흔적을 지운다.
+# scan.marking/clearing: true. 새 장애물을 표시하고, 사라진 장애물의 흔적을 지운다.
 # GridBased.use_astar: false → true로 바꾸면 Dijkstra에서 A 스타(A*)로 전환된다.
-# FollowPath.batch_size: Git 2000. 키우면 더 많은 후보 궤적을 평가한다.
-# FollowPath.time_steps: Git 56, model_dt: 0.05초. 현재 예측 구간은 2.8초다.
-# CostCritic.cost_weight: Git 3.81. 키우면 높은 비용 구역을 지나는 궤적의 불이익이 커진다.
-# PathAlignCritic.cost_weight: Git 14.0. 키우면 전역 경로에서 벗어난 궤적의 불이익이 커진다.
+# FollowPath.batch_size: 2000. 키우면 더 많은 후보 궤적을 평가한다.
+# FollowPath.time_steps: 56, model_dt: 0.05초. 현재 예측 구간은 2.8초다.
+# CostCritic.cost_weight: 3.81. 키우면 높은 비용 구역을 지나는 궤적의 불이익이 커진다.
+# PathAlignCritic.cost_weight: 14.0. 키우면 전역 경로에서 벗어난 궤적의 불이익이 커진다.
 ```
 
 ### 복구 트리
 
 ```bash
 nano 10_costmap/behavior_trees/nav_to.xml
-# 이후 비교용 수정본: 대기 2초 → Costmap 갱신 → 회전 약 45° → 후진 0.15 m를 순차 시도한다.
+# 대기 2초 → Costmap 갱신 → 회전 약 45° → 후진 0.15 m를 순차 시도한다.
 ```
 
 `nav_to.xml`은 단일 목표, `nav_thru.xml`은 여러 목표를 지나는 실행에 적용한다. `use_class_recovery:=true`로 켜고, 기본 트리와 같은 장애물 조건에서 복구 후 다시 출발하는지 비교한다.
-
-
