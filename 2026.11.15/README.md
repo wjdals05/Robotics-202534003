@@ -145,4 +145,15 @@ void loop() {
 
 **가변저항으로 서보 움직이기**: ESP32에서 GPIO 39의 ADC 값을 읽고 `map(raw, 0, 4095, 0, 180)`으로 목표 각도를 구한다. 입력이 2048 부근이면 약 90°다. GPIO 14에 이 각도에 해당하는 신호를 보내면 서보가 그 위치로 이동한다.
 
+## Arduino IDE에서 예제 열기
 
+각 폴더의 스케치를 따로 연다. 버튼 실습은 외부 풀다운 회로를 사용한다. 서보 예제에는 ESP32Servo가 필요하다.
+
+- Uno · [Ex1_button_exercise](Ex1_button_exercise/Ex1_button_exercise.ino)
+- Uno · [Ex2_switch_LED_demo](Ex2_switch_LED_demo/Ex2_switch_LED_demo.ino)
+- Uno · [Ex3_use_potentiometer](Ex3_use_potentiometer/Ex3_use_potentiometer.ino)
+- Uno · [Ex4_LED_brightness](Ex4_LED_brightness/Ex4_LED_brightness.ino)
+- WEMOS D1 R32 · [Ex_Arduino_BUZZER](Ex_Arduino_BUZZER/Ex_Arduino_BUZZER.ino)
+- WEMOS D1 R32 · [Ex_Arduino_Servo](Ex_Arduino_Servo/Ex_Arduino_Servo.ino)
+- WEMOS D1 R32 · [Ex_Arduino_ServoWithPotation](Ex_Arduino_ServoWithPotation/Ex_Arduino_ServoWithPotation.ino)
+- WEMOS D1 R32 · [Ex_Arduino_slowServo](Ex_Arduino_slowServo/Ex_Arduino_slowServo.ino)
