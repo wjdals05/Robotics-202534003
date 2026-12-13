@@ -27,8 +27,8 @@ ros2 topic echo /esp32_int32 --once
 ros2 topic pub --once /esp32/cmd std_msgs/msg/Int32 "{data: 42}"
 ```
 
-## 실습 자료 구분
+## 사용한 파일
 
-- `Arduino/`의 엔코더, LiDAR, 원격 조종 파일은 수업 중 보관한 ESP-IDF 소스 백업이다. 현재 빌드는 [main/CMakeLists.txt](firmware/esp32/main/CMakeLists.txt)가 선택한 파일만 사용한다.
+- `Arduino/`의 엔코더, LiDAR, 원격 조종 파일은 각 기능을 따로 확인할 때 사용한 ESP-IDF 코드이다. 현재 빌드는 [main/CMakeLists.txt](firmware/esp32/main/CMakeLists.txt)가 선택한 파일만 사용한다.
 - `micro_ros_setup`과 `uros/` 안의 외부 저장소는 커밋 참조만 남아 있다. 이 폴더만 복사하면 Agent가 설치되지 않는다. PC에서 `ros2 pkg prefix micro_ros_agent`로 설치 여부를 먼저 확인한다.
 - 모터와 라이다를 함께 다루는 최종 실습은 [최종 프로젝트](../final_project/README.md)에서 확인한다.

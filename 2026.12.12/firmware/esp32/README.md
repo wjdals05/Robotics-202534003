@@ -2,7 +2,7 @@
 
 [실습 순서와 토픽](../../README.md) · [소스](main/main.cpp) · [초기 설정](sdkconfig.defaults)
 
-수업 저장본의 `dependencies.lock`은 ESP-IDF 5.5.5와 micro-ROS 컴포넌트 24.0.0을 지정한다. ESP-IDF 개발 환경을 불러온 Ubuntu Bash에서 이 폴더로 이동한다.
+프로젝트의 `dependencies.lock`은 ESP-IDF 5.5.5와 micro-ROS 컴포넌트 24.0.0을 지정한다. ESP-IDF 개발 환경을 불러온 Ubuntu Bash에서 이 폴더로 이동한다.
 
 ```bash
 idf.py menuconfig
