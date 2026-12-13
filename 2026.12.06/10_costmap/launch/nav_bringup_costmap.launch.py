@@ -25,7 +25,7 @@ from launch.actions import (
 )
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration, PythonExpression
+from launch.substitutions import AndSubstitution, LaunchConfiguration, NotSubstitution
 from launch_ros.actions import Node
 from launch_ros.actions import PushROSNamespace
 from launch_ros.descriptions import ParameterFile
@@ -57,6 +57,7 @@ def generate_launch_description():
     # https://github.com/ros/robot_state_publisher/pull/30
     # TODO(orduno) Substitute with `PushNodeRemapping`
     #              https://github.com/ros2/launch_ros/issues/56
+    # 여러 로봇을 구분할 때 TF 토픽에도 네임스페이스가 적용되도록 절대 이름을 상대 이름으로 바꾼다.
     remappings = [('/tf', 'tf'), ('/tf_static', 'tf_static')]
 
     # Only it applys when `use_namespace` is True.
@@ -69,6 +70,7 @@ def generate_launch_description():
         condition=IfCondition(use_namespace),
     )
 
+    # 런치 인자를 설정 파일에 반영해 지도 서버와 주행 노드가 같은 시간 기준을 사용하게 한다.
     configured_params = ParameterFile(
         RewrittenYaml(
             source_file=params_file,
@@ -158,7 +160,7 @@ def generate_launch_description():
                 PythonLaunchDescriptionSource(
                     os.path.join(launch_dir, 'slam_launch.py')
                 ),
-                condition=IfCondition(PythonExpression([slam, ' and ', use_localization])),
+                condition=IfCondition(AndSubstitution(slam, use_localization)),
                 launch_arguments={
                     'namespace': namespace,
                     'use_sim_time': use_sim_time,
@@ -171,7 +173,7 @@ def generate_launch_description():
                 PythonLaunchDescriptionSource(
                     os.path.join(launch_dir, 'localization_launch.py')
                 ),
-                condition=IfCondition(PythonExpression(['not ', slam, ' and ', use_localization])),
+                condition=IfCondition(AndSubstitution(NotSubstitution(slam), use_localization)),
                 launch_arguments={
                     'namespace': namespace,
                     'map': map_yaml_file,
