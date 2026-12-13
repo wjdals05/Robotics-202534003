@@ -1,3 +1,5 @@
+// 4차 실습은 바닥에서 출발할 때 필요한 PWM과 계속 달릴 때 필요한 PWM을 구분한다.
+
 #include <Arduino.h>
 
 #define LIDAR_RX 16
@@ -128,6 +130,7 @@ void chooseTurnDirection() {
     }
 }
 
+// 한 바퀴를 다 읽은 시점에만 결과를 교체한다. 다음 바퀴에서 아직 읽지 않은 방향이 섞이지 않게 한다.
 void finishScan(uint32_t now) {
     for (int d = 0; d < DIRECTION_COUNT; d++) {
         completedScan[d] = currentScan[d];
@@ -229,6 +232,7 @@ uint16_t readUInt16(int index) {
     return uint16_t(packet[index] | (uint16_t(packet[index + 1]) << 8));
 }
 
+// UART 바이트에서 패킷 시작 위치를 찾는다. 잘못된 데이터를 새 거리로 인정하면 통신이 끊겨도 계속 움직일 수 있다.
 bool readPacket() {
     if (Serial2.available() < PACKET_SIZE) return false;
     if (Serial2.read() != 0x54 || Serial2.peek() != 0x2C) return false;
@@ -264,6 +268,7 @@ void processPacket(uint32_t now) {
     }
 }
 
+// 회피 시간을 millis()로 비교하면 후진·회전 도중에도 loop()에서 UART 데이터를 계속 받을 수 있다.
 void updateMotion(uint32_t now) {
     if (now - lastPacketMs >= PACKET_TIMEOUT ||
         (scanning && now - scanStartedMs >= SCAN_TIMEOUT)) {

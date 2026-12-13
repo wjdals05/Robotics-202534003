@@ -1,3 +1,5 @@
+// 3차 실습은 전방의 즉시 정지 판단과 360° 스캔을 모아서 내리는 회피 판단을 분리한다.
+
 #include <Arduino.h>
 
 // ==================================================
@@ -259,6 +261,7 @@ uint16_t readUInt16(uint8_t low, uint8_t high) {
     return low | (uint16_t(high) << 8);
 }
 
+// UART 바이트에서 패킷 시작 위치를 찾는다. 잘못된 데이터를 새 거리로 인정하면 통신이 끊겨도 계속 움직일 수 있다.
 bool readPacket() {
 
     if (Serial2.available() < PACKET_SIZE) {
@@ -594,6 +597,7 @@ int rightDistance(uint32_t now) {
         : pairDistance(2, 3, now);
 }
 
+// 0° 근처는 배열의 마지막 칸과 첫 칸에 걸친다. 두 칸을 함께 확인해 뒤쪽을 판단한다.
 int rearDistance(uint32_t now) {
 
     // Rear: 330~360 and 0~30 degrees.

@@ -1,3 +1,5 @@
+// 6차 실습은 정지한 상태에서 한 바퀴를 새로 읽고 다음 동작을 선택한다. 센서 거리 단위는 mm, 시간 단위는 ms다.
+
 #include <Arduino.h>
 
 const int LIDAR_RX = 16;
@@ -130,6 +132,7 @@ void finishScan(uint32_t now) {
         backedUp = false;
         setMotion(FORWARD, now, "FRONT_CLEAR");
     } else if (canTurnLeft || canTurnRight) {
+        // 좌우 여유가 100 mm 이내로 비슷하면 직전 회전 방향을 유지해 좌우로 번갈아 도는 현상을 줄인다.
         if (!canTurnRight || (canTurnLeft && left > right + 100)) turnLeft = true;
         if (!canTurnLeft || (canTurnRight && right > left + 100)) turnLeft = false;
         backedUp = false;
@@ -165,6 +168,7 @@ void processPoint(float angle, int distance, uint32_t now) {
         if (offset < -35.0f || offset > 35.0f) continue;
 
         int part = offset < -15.0f ? 0 : (offset > 15.0f ? 2 : 1);
+        // 소구간마다 비트를 하나씩 켠다. 0b111일 때만 세 구간이 모두 관측됐다.
         scan.coverage[d] |= uint8_t(1 << part);
         if (scan.distance[d] == 0 || distance < scan.distance[d]) scan.distance[d] = distance;
         if (motion == FORWARD && d == FRONT && distance <= STOP_MM) {
@@ -176,6 +180,7 @@ void processPoint(float angle, int distance, uint32_t now) {
     }
 }
 
+// UART 바이트에서 패킷 시작 위치를 찾는다. 잘못된 데이터를 새 거리로 인정하면 통신이 끊겨도 계속 움직일 수 있다.
 bool readPacket() {
     if (Serial2.available() < PACKET_SIZE) return false;
     if (Serial2.read() != 0x54 || Serial2.peek() != 0x2C) return false;
@@ -214,6 +219,7 @@ void processPacket(uint32_t now) {
 }
 
 void updateMotion(uint32_t now) {
+    // 패킷이 계속 도착해도 한 바퀴가 완성되지 않을 수 있다. 통신과 회전 완료를 각각 검사한다.
     bool packetLost = now - lastPacket >= PACKET_TIMEOUT_MS;
     bool scanLost = (scanning && now - scanStarted >= SCAN_TIMEOUT_MS) ||
                     (motion != STOPPED && now - lastScan >= SCAN_TIMEOUT_MS);

@@ -2,7 +2,7 @@
 
 2D LiDAR로 주변 거리를 측정하고, ESP32로 네 바퀴를 제어해 장애물을 피하며 주행하는 로봇이다. 전방 장애물 앞에서 정지하는 1차 코드부터 좌우 회전과 후진을 포함한 6차 코드까지 실험했으며, 최종 버전에서 장애물 회피 주행에 성공하였다.
 
-[주행 결과](#최종-주행-결과) · [의사코드](#의사코드) · [최종 Arduino 코드](./project_code/project1_demo6.ino)
+[주행 결과](#최종-주행-결과) · [의사코드](#의사코드) · [최종 Arduino 코드](./project_code/project1_demo6/project1_demo6.ino)
 
 ## 최종 주행 결과
 
@@ -135,7 +135,7 @@ Require: LiDAR, four-wheel motors; distances in mm, time in ms
 | 개발 언어 | Arduino C++ |
 | 센서 | 2D LiDAR (UART 통신) |
 | 구동 방식 | 4개의 모터, PWM 제어 |
-| 최종 코드 | [project1_demo6.ino](./project_code/project1_demo6.ino) |
+| 최종 코드 | [project1_demo6.ino](./project_code/project1_demo6/project1_demo6.ino) |
 
 ## 최종 코드 동작 원리
 
@@ -199,12 +199,12 @@ flowchart TD
 
 | 버전 | 구현 내용 | 실험 결과 |
 | --- | --- | --- |
-| [1차](./project_code/project1_demo.ino) | 전방 장애물 감지 및 정지 | 장애물이 있으면 정지하지만 피하지 못함 |
-| [2차](./project_code/project1_demo2.ino) | 좌우 회전 및 후진 추가 | 공중에서는 모터가 돌아가지만 바닥에서는 주행하지 못함 |
-| [3차](./project_code/project1_demo3.ino) | 주변 거리 판단과 회피 로직 수정 | 2차와 같은 문제 발생 |
-| [4차](./project_code/project1_demo4.ino) | 초기 PWM 증가 및 스캔 방식 수정 | 첫 번째 장애물은 피했지만 이후 회피하지 못함 |
-| [5차](./project_code/project1_demo5.ino) | 반복 회피 문제 개선 시도 | 컴파일 오류, 중괄호 수정 후에도 실행 실패 |
-| [6차](./project_code/project1_demo6.ino) | 상태 전환 및 거리 판단 방식 단순화 | 최종 장애물 회피 주행 성공 |
+| [1차](./project_code/project1_demo/project1_demo.ino) | 전방 장애물 감지 및 정지 | 장애물이 있으면 정지하지만 피하지 못함 |
+| [2차](./project_code/project1_demo2/project1_demo2.ino) | 좌우 회전 및 후진 추가 | 공중에서는 모터가 돌아가지만 바닥에서는 주행하지 못함 |
+| [3차](./project_code/project1_demo3/project1_demo3.ino) | 주변 거리 판단과 회피 로직 수정 | 2차와 같은 문제 발생 |
+| [4차](./project_code/project1_demo4/project1_demo4.ino) | 초기 PWM 증가 및 스캔 방식 수정 | 첫 번째 장애물은 피했지만 이후 회피하지 못함 |
+| [5차](./project_code/project1_demo5/project1_demo5.ino) | 반복 회피 문제 개선 시도 | 컴파일 오류, 중괄호 수정 후에도 실행 실패 |
+| [6차](./project_code/project1_demo6/project1_demo6.ino) | 상태 전환 및 거리 판단 방식 단순화 | 최종 장애물 회피 주행 성공 |
 
 ### 1차 — 장애물 감지 및 정지
 
@@ -251,6 +251,8 @@ undefined reference to `loop()'
 
 ## 코드 검증
 
+현재 5차 파일은 4차의 스캔 처리와 5차에 남아 있던 PWM 설정을 바탕으로 누락된 함수를 복원한 버전이다. 아래 실패 기록은 복원 전 원본에 해당한다. 복원한 5차의 실물 주행은 확인하지 않았다.
+
 실물 실험 결과와 별도로 Arduino 기능을 모의 구현한 PC의 C++ 환경에서 코드를 확인하였다. 1~4차 및 6차는 컴파일과 링크에 성공하였고, 5차는 중괄호 오류 및 필수 함수 누락으로 전체 빌드에 실패하였다.
 
 6차 코드에 가상의 LiDAR 패킷을 넣어 다음 동작도 확인하였다.
@@ -267,10 +269,14 @@ undefined reference to `loop()'
 
 위 결과는 PC에서 모의 입력으로 확인한 결과이며, ESP32 전용 컴파일러를 이용한 펌웨어 빌드를 별도로 수행한 것은 아니다. 실제 주행 성공은 실물 실험과 첨부 영상에 근거한다.
 
+## 복원 후 빌드 확인
+
+Arduino CLI로 WEMOS D1 R32(ESP32 코어 4.0.0)를 선택해 1~6차를 각각 컴파일했다. 복원한 5차도 링크까지 완료했다. 실물 시연에 사용한 파일은 6차다.
+
 ## 실행 방법
 
 1. Arduino IDE에서 ESP32 보드 패키지를 설치하고 실제 사용하는 ESP32 보드와 포트를 선택한다.
-2. [최종 스케치](./project_code/project1_demo6.ino)를 내려받고 파일명이 같은 `project1_demo6/` 폴더에 넣어 연다.
+2. [최종 스케치](./project_code/project1_demo6/project1_demo6.ino)를 `project1_demo6/` 폴더에서 연다.
 3. LiDAR의 UART 연결(RX GPIO16, TX GPIO17)과 모터 드라이버, 전원 및 공통 GND를 확인한다.
 4. Arduino IDE에서 Verify로 컴파일한 뒤 Upload하여 ESP32에 코드를 업로드한다.
 5. Serial Monitor를 115200 baud로 설정하여 로봇의 상태와 거리값을 확인한다.

@@ -1,3 +1,5 @@
+// 2차 실습은 전·좌·우·후방을 나눠 판단한다. 센서가 한 바퀴 도는 동안 각 방향의 측정 시각이 달라진다.
+
 #include <Arduino.h>
 
 // ==================================================
@@ -214,6 +216,7 @@ uint16_t readUInt16(uint8_t low, uint8_t high) {
     return low | (uint16_t(high) << 8);
 }
 
+// UART 바이트에서 패킷 시작 위치를 찾는다. 잘못된 데이터를 새 거리로 인정하면 통신이 끊겨도 계속 움직일 수 있다.
 bool readPacket() {
 
     if (Serial2.available() < PACKET_SIZE) {
@@ -332,6 +335,7 @@ bool isFresh(const Sector &s, uint32_t now) {
            now - s.stamp < SCAN_TIMEOUT;
 }
 
+// 최근 값이라도 회전 도중에 잰 거리는 정지 후의 방향과 다르다. 마지막 정지 시각을 함께 검사한다.
 bool freshAfterStop(const Sector &s, uint32_t now) {
 
     return isFresh(s, now) &&

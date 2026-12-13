@@ -1,3 +1,5 @@
+// 1차 실습은 전방 최솟값을 사용한다. 정지 거리와 재출발 거리를 다르게 두면 경계에서 모터가 떨리는 현상이 줄어든다.
+
 #include <Arduino.h>
 
 #define LIDAR_RX 16
@@ -47,6 +49,7 @@ uint16_t readUInt16(uint8_t low, uint8_t high) {
     return low | (uint16_t(high) << 8);
 }
 
+// UART 바이트에서 패킷 시작 위치를 찾는다. 잘못된 데이터를 새 거리로 인정하면 통신이 끊겨도 계속 움직일 수 있다.
 bool readPacket() {
     // 47바이트가 모였을 때만 읽는다.
     if (Serial2.available() < PACKET_SIZE) return false;
@@ -125,6 +128,7 @@ void loop() {
     lastPacketMs = now;
 
     // 한 패킷의 거리 12개를 차례대로 확인한다.
+    // 시작각과 끝각을 포함한 12개 표본이므로 각도 차이를 11로 나눈다.
     float step = (end - start) / 11;
     for (int i = 0; i < 12; i++) {
         int index = 6 + 3 * i;
