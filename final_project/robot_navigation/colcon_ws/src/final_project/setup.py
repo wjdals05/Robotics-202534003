@@ -1,0 +1,22 @@
+from glob import glob
+
+from setuptools import setup
+
+package_name = 'final_project'
+share = 'share/' + package_name
+setup(
+    name=package_name,
+    version='0.1.0',
+    packages=[package_name],
+    data_files=[
+        ('share/ament_index/resource_index/packages', ['resource/' + package_name]),
+        (share, ['package.xml']),
+        (share + '/launch', glob('launch/*.launch.py')),
+        (share + '/config', glob('config/*')),
+    ],
+    install_requires=['setuptools'],
+    entry_points={'console_scripts': [
+        'simple_escape = final_project.simple_escape:main',
+        'simple_escape_fixed = final_project.simple_escape_fixed:main',
+    ]},
+)
