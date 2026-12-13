@@ -16,6 +16,9 @@ setup(
         # Gazebo와 RViz가 현재 작업 디렉터리에 의존하지 않도록 패키지와 함께 설치한다.
         (share + '/worlds', glob('worlds/*.world')),
         (share + '/rviz', glob('rviz/*.rviz')),
+        (share + '/maps', glob('maps/narrow_map.*')),
+        (share + '/behavior_trees', glob('behavior_trees/*.xml')),
+        (share + '/models/turtlebot3_burger', ['models/turtlebot3_burger/model.sdf']),
         (share + '/urdf', glob('urdf/*.urdf')),
     ],
     install_requires=['setuptools'],
