@@ -8,6 +8,7 @@ setup(
     name=package_name,
     version='0.0.0',
     packages=[],
+    # ros2 launch는 설치된 share 폴더를 찾는다. 런치가 참조하는 파일도 함께 설치한다.
     data_files=[
         ('share/ament_index/resource_index/packages', ['resource/' + package_name]),
         ('share/' + package_name, ['package.xml']),

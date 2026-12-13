@@ -20,6 +20,7 @@ def generate_launch_description():
     ])
     rviz_config = PathJoinSubstitution([costmap_share, 'rviz', 'class_navigation.rviz'])
     tree_dir = PathJoinSubstitution([costmap_share, 'behavior_trees'])
+    # 복구 실험을 켰을 때만 두 BT 경로를 바꾼다. 같은 지도와 시작 자세에서 경로 재계획과 복구를 비교한다.
     recovery_params = RewrittenYaml(
         source_file=input_params,
         param_rewrites={

@@ -21,6 +21,7 @@ def simulate(plan_code, controller_help=False, new_goal=False, failed_action=Non
         if tag == 'AreErrorCodesPresent':
             assert node.get('error_code') == '{compute_path_error_code}'
             return str(plan_code) in node.get('error_codes_to_check').split(';')
+        # Sequence는 하나라도 실패하면 중단한다. Fallback은 하나라도 성공하면 뒤 행동을 생략한다.
         if tag == 'Sequence':
             return all(tick(child) for child in node)
         if tag in ('Fallback', 'ReactiveFallback', 'RoundRobin'):
@@ -35,6 +36,7 @@ def simulate(plan_code, controller_help=False, new_goal=False, failed_action=Non
         actions.append(action)
         return action != failed_action
 
+    # 안쪽의 장애물 복구가 실패해야 바깥쪽 위치 복구를 검사한다. 성공은 복구 분기의 성공만 뜻한다.
     success = tick(ROOT[0][1]) or tick(ROOT[1])
     return success, actions
 
@@ -66,4 +68,3 @@ if __name__ == '__main__':
             raise AssertionError((inputs, actual, status, expected))
         print('PASS', inputs, 'SUCCESS' if status else 'FAILURE', ' -> '.join(expected))
     print(f'{len(cases)} recovery branch checks passed.')
-

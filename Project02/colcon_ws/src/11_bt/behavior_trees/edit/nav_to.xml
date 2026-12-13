@@ -6,6 +6,7 @@
         <PipelineSequence name="NavigateWithReplanning">
           <ControllerSelector selected_controller="{selected_controller}" default_controller="FollowPath" topic_name="controller_selector"/>
           <PlannerSelector selected_planner="{selected_planner}" default_planner="GridBased" topic_name="planner_selector"/>
+          <!-- 전체 경로 계산은 1 Hz로 제한하되 FollowPath는 경로를 따라 계속 제어한다. -->
           <RateController hz="1.0">
             <RecoveryNode name="RetryGlobalPlan" number_of_retries="1">
               <ComputePathToPose goal="{goal}" path="{path}" planner_id="{selected_planner}" error_code_id="{compute_path_error_code}"/>
@@ -27,6 +28,7 @@
             </Sequence>
           </RecoveryNode>
         </PipelineSequence>
+        <!-- 새 목표가 들어오면 기존 목표의 복구를 중단한다. 첫 실패의 종류에 맞춰 대기 또는 후진을 시도한다. -->
         <ReactiveFallback name="InterruptObstacleRecovery">
           <GoalUpdated/>
           <Fallback name="ChooseByFailure">
@@ -50,6 +52,7 @@
       </RecoveryNode>
       <ReactiveFallback name="InterruptPoseRecovery">
         <GoalUpdated/>
+        <!-- 시작점이 지도 밖(203)이거나 점유 영역(205)일 때만 위치를 다시 추정한다. 목표 오류에는 적용하지 않는다. -->
         <Sequence name="SuspectStartPose">
           <Fallback name="StartOutsideOrOccupied">
             <AreErrorCodesPresent error_code="{compute_path_error_code}" error_codes_to_check="203"/>

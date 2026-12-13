@@ -13,6 +13,7 @@ def generate_launch_description():
     costmap_share = FindPackageShare('10_costmap')
     use_sim_time = LaunchConfiguration('use_sim_time')
     tree_dir = PathJoinSubstitution([bt_share, 'behavior_trees', 'edit'])
+    # 설치 위치에서 편집본 XML 경로를 구한다. 한 목표와 경유지 주행은 각각 별도의 트리를 사용한다.
     params_file = RewrittenYaml(
         source_file=LaunchConfiguration('params_file'),
         param_rewrites={

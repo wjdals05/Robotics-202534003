@@ -57,6 +57,7 @@ def generate_launch_description():
     # https://github.com/ros/robot_state_publisher/pull/30
     # TODO(orduno) Substitute with `PushNodeRemapping`
     #              https://github.com/ros2/launch_ros/issues/56
+    # 여러 로봇을 구분할 때 TF 토픽에도 네임스페이스가 적용되도록 절대 이름을 상대 이름으로 바꾼다.
     remappings = [('/tf', 'tf'), ('/tf_static', 'tf_static')]
 
     # Only it applys when `use_namespace` is True.
@@ -69,6 +70,7 @@ def generate_launch_description():
         condition=IfCondition(use_namespace),
     )
 
+    # 런치 인자를 설정 파일에 반영해 지도 서버와 주행 노드가 같은 시간 기준을 사용하게 한다.
     configured_params = ParameterFile(
         RewrittenYaml(
             source_file=params_file,

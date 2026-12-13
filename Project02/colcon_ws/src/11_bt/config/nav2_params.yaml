@@ -96,9 +96,9 @@ controller_server:
       yaw_goal_tolerance: 0.25
     FollowPath:
       plugin: "nav2_mppi_controller::MPPIController"
-      time_steps: 56 # 
-      model_dt: 0.05 # 
-      batch_size: 2000 
+      time_steps: 56 #
+      model_dt: 0.05 #
+      batch_size: 2000
       ax_max: 3.0
       ax_min: -3.0
       ay_max: 3.0
@@ -164,7 +164,7 @@ controller_server:
         max_path_occupancy_ratio: 0.05
         trajectory_point_step: 4
         threshold_to_consider: 0.5
-        offset_from_furthest: 20 # 
+        offset_from_furthest: 20 #
         use_path_orientations: false
       PathFollowCritic:
         enabled: true
@@ -185,6 +185,7 @@ controller_server:
       #   twirling_cost_power: 1
       #   twirling_cost_weight: 10.0
 
+# 지역 비용 지도는 로봇 근처의 장애물을 반영해 제어기가 다음 속도를 선택할 때 사용한다.
 local_costmap:
   local_costmap:
     ros__parameters:
@@ -227,6 +228,7 @@ local_costmap:
         map_subscribe_transient_local: True
       always_send_full_costmap: True
 
+# 전역 계획기는 지도 전체에서 경로를 찾는다. 차체 반경과 장애물 주변에 비용을 주는 팽창 반경은 역할이 다르다.
 global_costmap:
   global_costmap:
     ros__parameters:
@@ -235,7 +237,7 @@ global_costmap:
       global_frame: map
       robot_base_frame: base_link
       robot_radius: 0.14  # Match the local costmap footprint
-      resolution: 0.05 # 
+      resolution: 0.05 #
       track_unknown_space: true
       plugins: ["static_layer", "obstacle_layer", "inflation_layer"]
       obstacle_layer:
