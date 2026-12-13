@@ -34,6 +34,7 @@ def scan(front=1.0, rear=1.0):
     return msg
 
 
+# 같은 위치에서 목표 yaw만 바꿔 두 번의 회전을 재현한다. 모터로 나갈 속도는 Mock에서 확인한다.
 def two_turns(robot):
     for count in (1, 2):
         robot.scan_callback(scan(0.25))

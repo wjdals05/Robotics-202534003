@@ -26,11 +26,13 @@ def start(context):
     burger = Path(get_package_share_directory('turtlebot3_gazebo'))
     world = Path(LaunchConfiguration('world').perform(context)).resolve()
     rviz = Path(LaunchConfiguration('rviz_config').perform(context)).resolve()
+    # 시뮬레이션 시계의 경로에는 파일명이 아니라 SDF의 world 이름이 들어간다.
     world_name = ElementTree.parse(world).find('world').attrib['name']
     clock = f'/world/{world_name}/clock'
     gui = LaunchConfiguration('gui').perform(context).lower() == 'true'
     sim = {'use_sim_time': True}
     controller = LaunchConfiguration('controller').perform(context)
+    # 비교 실험에서 두 제어기가 동시에 /cmd_vel을 발행하지 않도록 하나만 선택한다.
     executable = {'baseline': 'simple_escape', 'fixed': 'simple_escape_fixed'}[controller]
     server_args = '-r -s -v2 ' if gui else '-r -s -v2 --headless-rendering '
     actions = [
@@ -68,10 +70,10 @@ def start(context):
 
 
 def generate_launch_description():
-    # The assignment keeps worlds and RViz files in the source workspace.
+    share = Path(get_package_share_directory('final_project'))
     defaults = {
-        'world': 'src/final_project/worlds/custom_world.world',
-        'rviz_config': 'rviz/final_config.rviz',
+        'world': str(share / 'worlds/custom_world.world'),
+        'rviz_config': str(share / 'rviz/final_config.rviz'),
         'gui': 'true', 'drive_on_start': 'true',
         'x_pose': '2.17', 'y_pose': '0.65', 'yaw': '0.0',
     }

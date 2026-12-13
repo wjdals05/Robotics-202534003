@@ -15,6 +15,7 @@ def start_nav2(context):
 
     map_file, params_file, bt = navigation_inputs(context)
     nav2 = Path(get_package_share_directory('nav2_bringup'))
+    # 기본 트리와 수정 트리를 비교할 때 원본 YAML은 보존하고 단일 목표용 XML 경로만 지정한다.
     rewritten = RewrittenYaml(
         source_file=str(params_file),
         param_rewrites={'bt_navigator.ros__parameters.default_nav_to_pose_bt_xml': bt},

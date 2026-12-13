@@ -20,6 +20,7 @@ def wrap(a):
 
 
 def cell(x, y):
+    # 한 칸의 폭은 45 cm다. 음수 좌표도 원점 왼쪽 칸에 들어가도록 내림을 쓴다.
     return (math.floor(x / 0.45), math.floor(y / 0.45))
 
 
@@ -102,6 +103,7 @@ class SimpleYawObstacleAvoider(Node):
 
     def map_cb(self, msg):
         # Telemetry only. The motion controller uses /scan and /odom.
+        # 점유 격자에서 -1은 미관측이다. 관측한 셀 수에 한 칸의 면적(m²)을 곱하며 장애물 셀도 포함한다.
         known = len(msg.data) - msg.data.count(-1)
         self.mapped_area = known * msg.info.resolution ** 2
 
@@ -129,18 +131,23 @@ class SimpleYawObstacleAvoider(Node):
 
     def scan_cb(self, msg):
         if (not msg.ranges or not math.isfinite(msg.angle_increment)
-                or msg.angle_increment == 0 or not math.isfinite(msg.angle_min)):
+                or not 0 < abs(msg.angle_increment) <= math.pi / 6
+                or not math.isfinite(msg.angle_min)
+                or not 0 <= msg.range_min < msg.range_max < math.inf):
             self.scan = None
             return
         self.scan, self.scan_at = msg, self.now()
 
     def odom_cb(self, msg):
         p, q = msg.pose.pose.position, msg.pose.pose.orientation
-        if not all(math.isfinite(v) for v in (p.x, p.y, q.x, q.y, q.z, q.w)):
+        norm_sq = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w
+        if not all(map(math.isfinite, (p.x, p.y, norm_sq))) or norm_sq < 1e-12:
+            self.odom_at = -math.inf
             return
         self.pos = (p.x, p.y)
-        self.yaw = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
+        self.yaw = math.atan2(2 * (q.w * q.z + q.x * q.y), norm_sq - 2 * (q.y * q.y + q.z * q.z))
         self.odom_at = self.now()
+        # 22 cm 미만의 흔들림은 제외한다. 같은 셀에 머무는 동안에는 방문 횟수를 늘리지 않는다.
         if self.last_sample is not None and math.dist(self.pos, self.last_sample) < 0.22:
             return
         self.last_sample = self.pos
@@ -165,11 +172,16 @@ class SimpleYawObstacleAvoider(Node):
             if abs(wrap(s.angle_min + i * s.angle_increment - center)) > half_width:
                 continue
             total += 1
-            if raw == math.inf and math.isfinite(s.range_max) and s.range_max > 0:
+            # -∞는 측정 하한보다 가까운 반사다. 다른 유효점이 많아도 이 점을 무시하면 안 된다.
+            if raw == -math.inf or raw == 0.0:
+                return 0.0
+            if raw == math.inf:
                 values.append(s.range_max)
             elif math.isfinite(raw) and s.range_min <= raw <= s.range_max:
                 values.append(raw)
-        if total == 0 or len(values) < 0.8 * total:
+        # 일부 각도만 보이는 스캔에서 남은 점 몇 개만으로 후방 전체를 비었다고 판단하지 않는다.
+        expected = math.floor(2 * half_width / abs(s.angle_increment) + 1e-5)
+        if total == 0 or len(values) < 0.8 * max(expected, total):
             return 0.0
         return min(values)
 
@@ -190,6 +202,7 @@ class SimpleYawObstacleAvoider(Node):
                 self.visits[cell(x + d * math.cos(heading), y + d * math.sin(heading))]
                 for d in (0.45, 0.8, 1.2) if d <= horizon
             ]
+            # 예상 경로의 각 칸을 n번 방문했다면 1/(1+n)점을 준다. 탈출할 때는 미방문 공간에 더 큰 가중치를 준다.
             novelty = sum(1 / (1 + n) for n in projected) / len(projected) if projected else 0.0
             score = min(clearance, 2.5) + (2.3 if escape else 0.7) * novelty
             score -= (0.12 if escape else 0.45) * abs(a) / math.pi
@@ -227,6 +240,11 @@ class SimpleYawObstacleAvoider(Node):
         if (self.scan is None or self.pos is None
                 or not 0 <= now - self.scan_at <= 0.8
                 or not 0 <= now - self.odom_at <= 0.8):
+            self.send()
+            return
+        # Gazebo를 재시작하면 /clock이 과거로 돌아갈 수 있다. 이전 후진 타이머를 재사용하지 않는다.
+        if now < self.state_at:
+            self.reset_motion()
             self.send()
             return
         front = self.sector(0.0, math.radians(30))
@@ -277,6 +295,7 @@ class SimpleYawObstacleAvoider(Node):
                     return
                 self.begin_escape('escape path blocked')
                 return
+            # 목표 각도에 도달해도 다시 같은 장애물을 만날 수 있다. 회전 후 실제로 75 cm 벗어났을 때 탈출로 기록한다.
             if math.dist(self.pos, self.commit_origin) >= 0.75:
                 self.escape_attempts = 0
                 self.last_escape = now

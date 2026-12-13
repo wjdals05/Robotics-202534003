@@ -15,6 +15,7 @@ def start_mapping(context, share):
     odom = odometry_action(context)
     params = checked_file(launch_value(context, 'slam_params'), 'SLAM parameters')
     slam = Path(get_package_share_directory('slam_toolbox'))
+    # 실기에서는 PC의 ROS 시각을 사용한다. 고정 센서 TF와 엔코더의 동적 TF를 이어 SLAM에 전달한다.
     actions = [
         include_launch(share / 'launch' / 'pcb_robot_state_publisher.launch.py'),
         odom,

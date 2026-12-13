@@ -30,13 +30,16 @@ def validate_odom_parameters(params):
 
 def signed_tick_delta(current, previous):
     """Convert a difference across the signed 32-bit counter boundary."""
+    # 예를 들어 2³¹−1 다음에 −2³¹이 들어와도 바퀴는 정방향으로 한 틱만 이동했다.
     return (current - previous + 2**31) % 2**32 - 2**31
 
 
 def integrate_pose(pose, left_distance, right_distance, wheel_separation):
     x, y, yaw = pose
+    # 차동 구동에서 양쪽 이동 거리의 평균은 차체 중심의 이동량(m)이다. 차이를 바퀴 간격으로 나누면 회전량(rad)이다.
     distance = (right_distance + left_distance) / 2.0
     turn = (right_distance - left_distance) / wheel_separation
+    # 짧은 구간의 중간 방향으로 거리를 투영한다. 오른쪽 바퀴가 더 멀리 가면 yaw가 증가한다.
     heading = yaw + turn / 2.0
     x += distance * cos(heading)
     y += distance * sin(heading)

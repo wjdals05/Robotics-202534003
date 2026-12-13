@@ -61,9 +61,15 @@ class SimpleYawObstacleAvoider(Node):
 
     def odom_callback(self, msg):
         q = msg.pose.pose.orientation
-        self.current_yaw = math.atan2(2 * (q.w * q.z + q.x * q.y),
-                                      1 - 2 * (q.y * q.y + q.z * q.z))
         position = msg.pose.pose.position
+        norm_sq = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w
+        if (not all(map(math.isfinite, (position.x, position.y, norm_sq)))
+                or norm_sq < 1e-12):
+            self.odom_time = None
+            self.publish_velocity()
+            return
+        self.current_yaw = math.atan2(2 * (q.w * q.z + q.x * q.y),
+                                     norm_sq - 2 * (q.y * q.y + q.z * q.z))
         self.current_position = (position.x, position.y)
         self.odom_time = self.get_clock().now()
 
@@ -74,7 +80,7 @@ class SimpleYawObstacleAvoider(Node):
 
     def report_status(self):
         now = self.get_clock().now()
-        if any(t is None or (now - t).nanoseconds > 1_000_000_000
+        if any(t is None or not 0 <= (now - t).nanoseconds <= 1_000_000_000
                for t in (self.scan_time, self.odom_time)):
             self.publish_velocity()
             return
@@ -92,17 +98,19 @@ class SimpleYawObstacleAvoider(Node):
 
     def scan_callback(self, scan):
         now = self.get_clock().now()
-        if (len(scan.ranges) != 360 or abs(scan.angle_min) > 0.01
+        if (len(scan.ranges) != 360 or not math.isfinite(scan.angle_min)
+                or not math.isfinite(scan.angle_max) or abs(scan.angle_min) > 0.01
                 or abs(scan.angle_max - math.tau) > 0.03):
             self.scan_time = None
             self.publish_velocity()
             return
         self.scan_time = now
         if (not self.driving or self.odom_time is None
-                or (now - self.odom_time).nanoseconds > 1_000_000_000):
+                or not 0 <= (now - self.odom_time).nanoseconds <= 1_000_000_000):
             self.publish_velocity()
             return
 
+        # 비교용 코드는 0°부터 시작하는 360점 스캔 전용이다. 앞쪽 ±30°가 배열의 양 끝에 나뉜다.
         left, right = scan.ranges[:31], scan.ranges[-30:]
         front_min = min((d for d in left + right if not math.isnan(d)), default=0.0)
         direction = 1 if mean_distance(left) > mean_distance(right) else -1
@@ -121,6 +129,7 @@ class SimpleYawObstacleAvoider(Node):
                 or math.dist(self.current_position, self.turn_position) >= 0.10):
             self.turn_position = self.current_position
             self.turn_count = 0
+        # 같은 반경 10 cm 안에서 두 번 회전한 뒤 다시 막히면 후방 여유를 확인한다.
         if self.turn_count >= 2:
             self.state = 'ESCAPE'
             self.escape_count += 1
@@ -135,6 +144,7 @@ class SimpleYawObstacleAvoider(Node):
         self.publish_velocity(angular=self.angular_speed * direction)
 
     def turn(self):
+        # ±π 경계에서 불필요하게 한 바퀴 돌지 않도록 가장 짧은 쪽의 각도 오차를 구한다.
         error = normalize_angle(self.target_yaw - self.current_yaw)
         if abs(error) <= self.yaw_tolerance:
             self.state = 'MOVE'

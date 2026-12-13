@@ -17,6 +17,7 @@ from final_project.encoder_odometry import (
 ])
 def test_motion(ticks, motion):
     # Synthetic dimensions only.
+    # 실물 치수와 별개로 반지름 3.5 cm, 회전당 360틱을 가정해 이동 방향과 회전 부호를 검산한다.
     metres_per_tick = 2.0 * pi * 0.035 / 360
     left, right = (tick * metres_per_tick for tick in ticks)
     pose, distance, turn = integrate_pose((0.0, 0.0, 0.0), left, right, 0.15)

@@ -1,10 +1,12 @@
 odom_dynamic_tf:
   ros__parameters:
     use_sim_time: false
+    # 수업용 초기값이다. 실제 한 바퀴의 틱 수와 이동 거리로 보정한 뒤 사용한다.
     wheel_radius: 0.0325     # Effective radius (m), obtained from measured travel.
     wheel_separation: 0.145 # Effective track (m), checked with a measured turn.
     ticks_per_rev: 8332     # Effective counts per wheel turn after x4 decoding and gearing.
     left_sign: 1           # Keep +1 when the MCU already normalizes forward to positive.
     right_sign: 1
+    # 예시 치수로 0.10 m/s 주행 시 약 4,080 tick/s가 필요하다. 실제 측정한 상한과 통신 지터를 반영한다.
     max_tick_rate: 2000.0    # Physical upper bound (counts/s), with margin for arrival jitter.
     encoder_timeout: 0.5  # Stop publishing when counts are stale.

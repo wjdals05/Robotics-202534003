@@ -13,6 +13,7 @@ from final_project.hardware_launch import (
 
 def start_navigation(context, share):
     odom = odometry_action(context)
+    # 모터를 움직이기 전에 실측 footprint, 저장 지도와 이미지, 선택한 BT를 한 번에 검사한다.
     navigation_inputs(context)
     rviz = rviz_action(context)
     nav_arguments = {

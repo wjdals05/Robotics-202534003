@@ -13,6 +13,7 @@ fi
 
 cd "$workspace"
 source /opt/ros/jazzy/setup.bash
+# 모든 터미널이 같은 도메인을 써야 시작·정지 서비스와 스캔을 찾는다. 실기와 분리해 로컬에서만 통신한다.
 export ROS_DOMAIN_ID="${ITEM2_DOMAIN:-82}"
 export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
 export GZ_PARTITION="item2-$ROS_DOMAIN_ID"
@@ -22,6 +23,7 @@ case "${1:-run}" in
     run|prepare)
         colcon build --packages-select final_project --symlink-install
         source install/setup.bash
+        # prepare는 센서와 지도를 먼저 확인하도록 주행을 보류한다. start 명령이 /set_driving을 호출한다.
         auto=true
         if [[ "${1:-run}" == prepare ]]; then auto=false; fi
         if (( $# )); then shift; fi

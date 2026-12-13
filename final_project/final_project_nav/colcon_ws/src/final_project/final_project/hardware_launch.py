@@ -76,6 +76,7 @@ def validate_polygon(value):
             raise ValueError('use finite [x,y] pairs in metres')
     if len(set(map(tuple, points))) != len(points):
         raise ValueError('each footprint vertex must appear once')
+    # 신발끈 공식으로 면적의 두 배를 구한다. 일직선에 놓인 점은 로봇의 외곽 다각형이 될 수 없다.
     twice_area = sum(
         x * next_y - y * next_x
         for (x, y), (next_x, next_y) in zip(points, points[1:] + points[:1])
@@ -95,6 +96,7 @@ def navigation_inputs(context):
     params_file = checked_file(launch_value(context, 'params_file'), 'Nav2 parameters')
     params = yaml_mapping(params_file)
     try:
+        # 전역 계획과 지역 제어가 같은 차체 외곽을 사용해야 좁은 통로에 대한 판단이 일치한다.
         footprints = [
             validate_polygon(params[node][node]['ros__parameters']['footprint'])
             for node in ('local_costmap', 'global_costmap')
@@ -105,6 +107,7 @@ def navigation_inputs(context):
         raise RuntimeError(f'{params_file}: enter a measured footprint in both costmaps ({exc})') from exc
 
     use_custom_bt = launch_value(context, 'use_custom_bt')
+    # 기본 트리로 비교 실험할 때는 사용자 XML 파일을 요구하지 않는다.
     if use_custom_bt == 'false':
         return map_file, params_file, ''
     bt = checked_file(launch_value(context, 'bt_xml'), 'Custom navigation BT')

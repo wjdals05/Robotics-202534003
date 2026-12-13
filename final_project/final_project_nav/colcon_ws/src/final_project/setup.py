@@ -13,9 +13,13 @@ setup(
         (share, ['package.xml']),
         (share + '/launch', glob('launch/*.launch.py')),
         (share + '/config', glob('config/*')),
+        # Gazebo와 RViz가 현재 작업 디렉터리에 의존하지 않도록 패키지와 함께 설치한다.
+        (share + '/worlds', glob('worlds/*.world')),
+        (share + '/rviz', glob('rviz/*.rviz')),
         (share + '/urdf', glob('urdf/*.urdf')),
     ],
     install_requires=['setuptools'],
+    extras_require={'test': ['pytest']},
     entry_points={'console_scripts': [
         'simple_escape = final_project.simple_escape:main',
         'simple_escape_fixed = final_project.simple_escape_fixed:main',
