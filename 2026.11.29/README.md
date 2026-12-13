@@ -1,10 +1,6 @@
 # 로보틱스 AI 3주차 | 2026.11.29 (일)
 
-## 오늘 배운 내용
-
-- 정적·동적 TF를 방송하고, 리스너로 **같은 점의 좌표가 기준 프레임에 따라 어떻게 바뀌는지** 확인했다.
-- 가짜 LaserScan의 거리와 각도를 좌표로 바꿔 정사각형을 찾고, TurtleBot3가 움직일 때 측정한 점을 `odom`에 누적했다.
-- SLAM Toolbox로 점유 격자 지도를 만들었다. 바퀴 오도메트리와 스캔 정합, 칼만 필터와 파티클 필터를 통해 **로봇의 위치와 방향을 추정하는 방법**을 살펴봤다.
+로봇이 이동하면서 같은 벽을 측정해도 LiDAR를 기준으로 보면 거리와 각도가 계속 달라진다. 그래서 스캔한 시점의 TF를 이용해 각 점을 `odom` 기준으로 변환한 뒤 RViz에 표시하였다. 이 과정에서 센서의 위치와 로봇의 이동을 따로 계산하는 이유를 알 수 있었다.
 
 ---
 
@@ -36,7 +32,6 @@ rviz2
 
 RViz에서 **TF**를 추가한다. Fixed Frame이 `hello_base_link`이면 몸체가 화면 기준에 고정되어 오도메트리 원점 쪽이 움직인다. `hello_odom`으로 바꾸면 몸체와 센서가 원을 그리는 모습을 볼 수 있다.
 
-> **수업에서 강조한 점**  
 > 좌표에는 숫자와 기준 프레임이 함께 필요하다. RViz의 Fixed Frame을 바꿀 때는 어느 원점과 축을 화면에 고정했는지부터 확인한다.
 
 ## 2. 가짜 LaserScan에서 정사각형 찾기
@@ -67,7 +62,7 @@ ros2 topic echo /scan --once --qos-reliability best_effort
 export TURTLEBOT3_MODEL=burger
 ros2 launch turtlebot3_gazebo turtlebot3_world.launch.py
 
-# 별도 터미널 · 프로젝트의 tf_mapping 완성본으로 재현하는 예
+# 별도 터미널 · tf_mapping 실행
 ros2 run 4_transform tf_mapping --ros-args \
   -p target_frame:=odom -p use_sim_time:=true -p log_points:=false
 
@@ -77,7 +72,7 @@ rviz2 --ros-args -p use_sim_time:=true
 
 RViz에서 Fixed Frame을 `odom`으로 두고 `LaserScan → /scan`, `MarkerArray → /lidar_points`를 설정한다. 수업에서는 전날의 탈출 주행 코드로 로봇을 움직였다. 화면 기준을 `base_link`로 바꾸면 로봇은 화면에 고정되고 누적 점이 함께 움직여 보인다.
 
-**다음 실습으로 이어지는 점** · 점 누적은 TF가 알려 준 위치에 거리 끝점을 쌓는 작업이다. 오도메트리에 오차가 쌓이면 같은 벽도 다른 곳에 찍힌다. SLAM에서는 스캔 정보를 사용해 로봇의 자세를 보정하면서 격자 지도도 갱신한다.
+점 누적은 TF가 알려 준 위치에 거리 끝점을 쌓는 작업이다. 오도메트리에 오차가 쌓이면 같은 벽도 다른 곳에 찍힌다. SLAM에서는 스캔 정보를 사용해 로봇의 자세를 보정하면서 격자 지도도 갱신한다.
 
 ---
 
@@ -99,7 +94,7 @@ ros2 launch slam_toolbox online_async_launch.py use_sim_time:=true
 ros2 run tf2_tools view_frames
 ```
 
-RViz에서 **Map**을 추가하고 토픽을 `/map`으로, Fixed Frame을 `map`으로 둔다. 회피 주행 코드를 실행하면 로봇이 새 구역을 관측할 때 지도가 갱신된다. TF 결과에서는 `map → odom → base_footprint → base_link → base_scan`의 연결을 살폈다. `map → odom`은 스캔과 지도를 대조해 얻은 전역 보정을 담고, `odom`은 주행 중 이어지는 로컬 기준으로 쓰인다. [SLAM Toolbox Jazzy 온라인 실행 파일](https://github.com/SteveMacenski/slam_toolbox/blob/jazzy/launch/online_async_launch.py)
+RViz에서 **Map**을 추가하고 토픽을 `/map`으로, Fixed Frame을 `map`으로 둔다. 회피 주행 코드를 실행하면 로봇이 새 구역을 관측할 때 지도가 갱신된다. TF 결과에서는 `map → odom → base_footprint → base_link → base_scan`의 연결을 살폈다. `map → odom`은 스캔과 지도를 비교해 얻은 전역 보정을 담고, `odom`은 주행 중 이어지는 로컬 기준으로 쓰인다. [SLAM Toolbox Jazzy 온라인 실행 파일](https://github.com/SteveMacenski/slam_toolbox/blob/jazzy/launch/online_async_launch.py)
 
 **온라인·오프라인**은 주행 중에 처리하는지, 기록을 모아 나중에 처리하는지의 구분이다. **동기·비동기**는 들어온 스캔을 어떤 방식으로 처리할지의 구분이다. 수업에서는 주행 중 스캔을 처리하는 **Online Async** 모드를 실행했다.
 
@@ -111,7 +106,7 @@ RViz에서 **Map**을 추가하고 토픽을 `/map`으로, Fixed Frame을 `map`�
 
 1. 바퀴 반지름이 $r$이고 1회전당 $N$틱인 엔코더에서 $n$틱 움직였으면 거리는 $2\pi r(n/N)$이다. 한 바퀴가 10틱이면 1틱은 36°다. 바퀴 회전량을 rad로 받는 시뮬레이터에서는 호의 길이 $r\Delta\phi$를 사용한다.
 2. 왼쪽·오른쪽 바퀴 거리 $d_L$, $d_R$과 바퀴 사이 거리 $L$을 쓰면, 중심이 움직인 호의 길이는 $\Delta s=(d_L+d_R)/2$, 방향 변화는 $\Delta\theta=(d_R-d_L)/L$이다.
-3. **수업 식 정리** · 한 구간에서 바퀴 속도가 일정하면 회전 반지름은 $R=\Delta s/\Delta\theta$다. 로봇의 출발 자세를 기준으로 $\Delta x=R\sin\Delta\theta$, $\Delta y=R(1-\cos\Delta\theta)$를 구한다. **보충** · $\Delta\theta=0$이면 직진이므로 로컬 변화량은 $(\Delta s,0)$이다. 지도 기준으로 누적할 때는 출발 yaw에 맞춰 이 변화량을 회전시킨다.
+3. 한 구간에서 바퀴 속도가 일정하면 회전 반지름은 $R=\Delta s/\Delta\theta$다. 로봇의 출발 자세를 기준으로 $\Delta x=R\sin\Delta\theta$, $\Delta y=R(1-\cos\Delta\theta)$를 구한다. $\Delta\theta=0$이면 직진이므로 로컬 변화량은 $(\Delta s,0)$이다. 지도 기준으로 누적할 때는 출발 yaw에 맞춰 이 변화량을 회전시킨다.
 
 ### 스캔 정합 · 벽을 두 번 봤을 때의 차이
 
@@ -130,7 +125,7 @@ RViz에서 **Map**을 추가하고 토픽을 `/map`으로, Fixed Frame을 `map`�
 
 - **예측(Prediction)** · 이전 추정과 이동 모델로 현재 상태를 먼저 예측한다.
 - **갱신(Update)** · 새 센서 측정이 오면 예측과 측정의 차이를 보고 추정을 보정한다. 수업의 농구공 영상에서는 가려진 동안 공이 계속 움직일 위치를 예측하고, 다시 보일 때 관측을 반영했다.
-- **보충** · 기본 칼만 필터는 선형·가우시안 모델에서 평균과 공분산으로 불확실성을 나타낸다. 대칭인 복도의 서로 다른 두 위치처럼 떨어진 후보가 동시에 유력할 때는 여러 위치에 파티클을 분포시켜 후보를 표현할 수 있다.
+- 기본 칼만 필터는 선형·가우시안 모델에서 평균과 공분산으로 불확실성을 나타낸다. 대칭인 복도의 서로 다른 두 위치처럼 떨어진 후보가 동시에 유력할 때는 여러 위치에 파티클을 분포시켜 후보를 표현할 수 있다.
 
 ### 파티클 필터와 AMCL
 
@@ -143,7 +138,4 @@ RViz에서 **Map**을 추가하고 토픽을 `/map`으로, Fixed Frame을 `map`�
 
 **후보가 사라지는 문제** · 대칭 구조에서 우연히 한 후보가 반복해서 뽑히면 다른 위치의 가능성이 사라질 수 있다. 수업에서는 지터링(복제된 후보에 작은 변화 추가), 누적 분포를 이용한 systematic resampling, 가중치가 얼마나 쏠렸는지 보여 주는 **ESS(유효 표본 수)**, 새로운 후보 추가를 살펴봤다.
 
-**AMCL(Adaptive Monte Carlo Localization)**은 지도 위에서 파티클로 로봇 위치를 추정한다. 수업 영상에서는 벽과 스캔이 잘 맞으면서 후보가 모였고, 열린 공간에 들어가자 후보 분포가 넓어졌다. **보충** · ESS는 수업에서 소개한 재표본화 판단 기준이다. ROS 2 Jazzy의 Nav2 AMCL은 새 표본이 차지하는 자세 구간을 바탕으로 표본 수 한도를 계산한다. [Nav2 Jazzy AMCL 표본화 구현](https://raw.githubusercontent.com/ros-navigation/navigation2/jazzy/nav2_amcl/src/pf/pf.c)
-
-- **TF 코드 실습** · 가짜 스캔의 좌표 출력 실습은 제출을 다음 시간으로 연장했고, 이미 완성한 경우 당일 제출할 수 있다고 했다.
-- **다음 시간** · 지도 작성 이론은 다음 시간에 이어가기로 했다.
+**AMCL(Adaptive Monte Carlo Localization)**은 지도 위에서 파티클로 로봇 위치를 추정한다. RViz에서는 벽과 스캔이 잘 맞으면서 후보가 모였고, 열린 공간에 들어가자 후보 분포가 넓어졌다. ESS는 수업에서 소개한 재표본화 판단 기준이다. ROS 2 Jazzy의 Nav2 AMCL은 새 표본이 차지하는 자세 구간을 바탕으로 표본 수 한도를 계산한다. [Nav2 Jazzy AMCL 표본화 구현](https://raw.githubusercontent.com/ros-navigation/navigation2/jazzy/nav2_amcl/src/pf/pf.c)
