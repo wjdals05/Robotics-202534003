@@ -1,82 +1,66 @@
+"""Obstacle avoidance with a 30-degree turn measured by odometry."""
+
 import math
-from sensor_msgs.msg import LaserScan
-from geometry_msgs.msg import TwistStamped
+
 from nav_msgs.msg import Odometry
-import rclpy
-from rclpy.node import Node
-from tf_transformations import euler_from_quaternion
+from rclpy.qos import qos_profile_sensor_data
+
+if __package__:
+    from .scan_sectors import (
+        ScanAvoider, choose_turn, run_node, scan_sectors, yaw_from_orientation,
+    )
+else:
+    from scan_sectors import (
+        ScanAvoider, choose_turn, run_node, scan_sectors, yaw_from_orientation,
+    )
 
 
-class SimpleYawObstacleAvoider(Node):
+class SimpleYawObstacleAvoider(ScanAvoider):
+    """Hold a turn target until the current yaw reaches its tolerance."""
+
     def __init__(self):
         super().__init__('simple_yaw_obstacle_avoider')
-
-        self.cmd_pub = self.cmd_pub = self.create_publisher(TwistStamped, '/cmd_vel', 10)
-        self.scan_sub = self.create_subscription(LaserScan, '/scan',self.scan_callback, 10)
-        self.odom_sub = self.create_subscription(Odometry, '/odom', self.callback, 10)
-
-        self.state = "MOVE"
-
-        self.front_threshold = 0.25
-        self.linear_speed = 0.2
-        self.angular_speed = 0.5
-        
-        self.current_yaw = 0.0
-        self.target_yaw = 0.0
-        self.yaw_tolerance = 0.05
+        self.odom_sub = self.create_subscription(
+            Odometry, '/odom', self.odom_callback, qos_profile_sensor_data,
+        )
+        self.current_yaw = None
+        self.odom_time = None
+        self.target_yaw = None
         self.rotation_angle = math.pi / 6
+        self.yaw_tolerance = 0.05
 
-    def odom_callback(self, msg: Odometry):
-        q =msg.pose.pose.orientation
-        quat = [q.x,q.y,q.z,q.w]
-        quat.roll, quat.current_yaw = euler_from_quaternion(quat)
+    def odom_callback(self, msg):
+        """Read the current orientation from /odom."""
+        self.current_yaw = yaw_from_orientation(msg.pose.pose.orientation)
+        self.odom_time = self.get_clock().now()
 
-    def scan_callback(self, scan: LaserScan):
-        left_vals = [distance for distance in scan.ranges[:31] if math.isfinite(distance)]
-        left_avg = sum(left_vals) / len(left_vals) if left_vals else 0.0
+    def motion_from_scan(self, scan, now):
+        """Use MOVE when there is no target and TURN while a target is set."""
+        if self.current_yaw is None or not 0 <= (now - self.odom_time).nanoseconds < 1_000_000_000:
+            return 0.0, 0.0
 
-        right_vals = [distance for distance in scan.ranges[-30:] if math.isfinite(distance)]
-        right_avg = sum(right_vals) / len(right_vals) if right_vals else 0.0
+        left, right, _ = scan_sectors(scan)
+        if not (left and right):
+            return 0.0, 0.0
 
-        front_vals = left_vals + right_vals
-        front_min = min(front_vals) if front_vals else float('inf')
+        # 처음 막힌 순간의 yaw에 30°를 더하거나 뺀다. 회전 도중 목표를 계속 갱신하면 끝나지 않는다.
+        if self.target_yaw is None:
+            if min(left + right) > self.front_threshold:
+                return self.linear_speed, 0.0
+            self.target_yaw = self.current_yaw + choose_turn(left, right) * self.rotation_angle
 
-        ts = TwistStamped()
-
-        if self.state == "TURN":
-            angle_diff = self.normalize_angle(self.target_yaw - self.current_yaw)
-
-            if self.front_threshold > front_min:
-                ts.twist.linear.x = self.linear_speed
-                ts.twist.angular.z = self.angular_speed * angle_diff
-            else:
-                self.state = "MOVE"
-
-        else:
-            if front_min > self.front_threshold:
-                ts.twist.linear.x = self.linear_speed
-                ts.twist.angular.z = 0.0
-            else:
-                self.state = "TURN"
-
-                turn_dir = 1 if left_avg > right_avg else -1
-                self.target_yaw = self.normalize_angle(self.current_yaw + turn_dir * self.rotation_angle)
-
-                ts.twist.linear.x = 0.0
-                ts.twist.angular.z = self.angular_speed * turn_dir
-
-        self.cmd_pub.publish(ts)
-
-    def normalize_angle(self, angle):
-        return math.atan2(math.sin(angle), math.cos(angle))
+        # 179°에서 -179°로 갈 때 필요한 최단 회전은 +2°다. ±π 경계를 넘는 차이를 보정한다.
+        error = math.remainder(self.target_yaw - self.current_yaw, math.tau)
+        if abs(error) <= self.yaw_tolerance:
+            self.target_yaw = None
+            return 0.0, 0.0
+        ratio = max(-1.0, min(1.0, error / self.rotation_angle))
+        return 0.0, self.angular_speed * ratio
 
 
-def main():
-    rclpy.init()
-    node = SimpleYawObstacleAvoider()
-    rclpy.spin(node)
-    node.destroy_node()
-    rclpy.shutdown()
+def main(args=None):
+    """Start the yaw-based avoidance example."""
+    run_node(SimpleYawObstacleAvoider, args)
 
 
 if __name__ == '__main__':

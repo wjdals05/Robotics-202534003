@@ -1,131 +1,111 @@
+"""Recovery motion for repeated avoidance turns near the same position."""
+
 import math
 
-from sensor_msgs.msg import LaserScan
-from geometry_msgs.msg import TwistStamped
 from nav_msgs.msg import Odometry
-import rclpy
-from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
-from tf_transformations import euler_from_quaternion
+
+if __package__:
+    from .scan_sectors import (
+        ScanAvoider, choose_turn, run_node, scan_sectors, yaw_from_orientation,
+    )
+else:
+    from scan_sectors import (
+        ScanAvoider, choose_turn, run_node, scan_sectors, yaw_from_orientation,
+    )
 
 
-class SimpleYawObstacleAvoider(Node):
+class SimpleEscape(ScanAvoider):
+    """Use yaw turns and add a reverse maneuver after repeated blockage."""
+
     def __init__(self):
-        super().__init__('simple_yaw_obstacle_avoider')
-
-        self.cmd_pub = self.create_publisher(TwistStamped, '/cmd_vel', 10)
-        self.scan_sub = self.create_subscription(LaserScan, '/scan', self.scan_callback, qos_profile_sensor_data)
-        self.odom_sub = self.create_subscription(Odometry, '/odom', self.odom_callback, qos_profile_sensor_data)
-
-        self.state = "MOVE"
-
-        self.front_threshold = 0.25
-        self.linear_speed = 0.2
-        self.angular_speed = 0.5
-
-        self.current_yaw = 0.0
-        self.target_yaw = 0.0
-        self.yaw_tolerance = 0.05
-        self.rotation_angle = math.pi / 6
+        super().__init__('simple_escape')
+        self.odom_sub = self.create_subscription(
+            Odometry, '/odom', self.odom_callback, qos_profile_sensor_data,
+        )
+        self.state = 'MOVE'
+        self.current_yaw = None
         self.current_position = None
         self.odom_time = None
+        self.target_yaw = None
+        self.rotation_angle = math.pi / 6
+        self.yaw_tolerance = 0.05
 
         self.turn_count = 0
         self.turn_position = None
         self.escape_start = None
         self.escape_time = 1.0
+        # 평소 30° 대신 탈출할 때는 150°를 돌아 같은 장애물을 다시 향할 가능성을 줄인다.
         self.escape_rotation_angle = 5 * math.pi / 6
 
-    def odom_callback(self, msg: Odometry):
-        q = msg.pose.pose.orientation
-        quat = [q.x, q.y, q.z, q.w]
-        _, _, self.current_yaw = euler_from_quaternion(quat)
-        position = msg.pose.pose.position
-        self.current_position = (position.x, position.y)
+    def odom_callback(self, msg):
+        """Store the robot's latest position and yaw."""
+        pose = msg.pose.pose
+        self.current_yaw = yaw_from_orientation(pose.orientation)
+        self.current_position = (pose.position.x, pose.position.y)
         self.odom_time = self.get_clock().now()
 
-    def scan_callback(self, scan: LaserScan):
-        ts = TwistStamped()
-        now = self.get_clock().now()
-        ts.header.stamp = now.to_msg()
+    def motion_from_scan(self, scan, now):
+        """Choose the current command for MOVE, TURN, or ESCAPE."""
+        if self.current_yaw is None or not all(map(math.isfinite, self.current_position)):
+            return 0.0, 0.0
+        if not 0 <= (now - self.odom_time).nanoseconds < 1_000_000_000:
+            return 0.0, 0.0
 
-        if self.odom_time is None or (now - self.odom_time).nanoseconds > 1_000_000_000:
-            self.cmd_pub.publish(ts)
-            return
+        left, right, rear = scan_sectors(scan)
+        if not (left and right):
+            return 0.0, 0.0
 
-        # The class scan starts at 0 degrees and covers 360 degrees in 360 samples.
-        if len(scan.ranges) != 360 or abs(scan.angle_min) > 0.01 or abs(scan.angle_max - math.tau) > 0.03:
-            self.cmd_pub.publish(ts)
-            return
+        if self.state == 'TURN':
+            error = math.remainder(self.target_yaw - self.current_yaw, math.tau)
+            if abs(error) <= self.yaw_tolerance:
+                self.state = 'MOVE'
+                return 0.0, 0.0
+            ratio = max(-1.0, min(1.0, error / self.rotation_angle))
+            return 0.0, self.angular_speed * ratio
 
-        left_ranges = scan.ranges[:31]
-        left_vals = [distance for distance in left_ranges if math.isfinite(distance)]
-        left_avg = sum(left_vals) / len(left_vals) if left_vals else 0.0
-
-        right_ranges = scan.ranges[-30:]
-        right_vals = [distance for distance in right_ranges if math.isfinite(distance)]
-        right_avg = sum(right_vals) / len(right_vals) if right_vals else 0.0
-
-        front_vals = [distance for distance in left_ranges + right_ranges if not math.isnan(distance)]
-        front_min = min(front_vals) if front_vals else 0.0
-
-        if self.state == "TURN":
-            angle_diff = self.normalize_angle(self.target_yaw - self.current_yaw)
-
-            if abs(angle_diff) > self.yaw_tolerance:
-                turn_ratio = max(-1.0, min(1.0, angle_diff / self.rotation_angle))
-                ts.twist.angular.z = self.angular_speed * turn_ratio
-            else:
-                self.state = "MOVE"
-
-        elif self.state == "ESCAPE":
-            rear_vals = scan.ranges[150:211]
+        # 같은 위치에서 회전을 반복하면 코너에 갇혔다고 본다. 뒤가 확인된 동안만 최대 1초 후진한다.
+        if self.state == 'ESCAPE':
             elapsed = (now - self.escape_start).nanoseconds / 1_000_000_000
+            rear_clear = rear and all(
+                distance is not None and distance > self.front_threshold for distance in rear
+            )
+            if 0.0 <= elapsed < self.escape_time and rear_clear:
+                return -self.linear_speed / 2, 0.0
+            direction = choose_turn(left, right)
+            self.target_yaw = self.current_yaw + direction * self.escape_rotation_angle
+            self.state = 'TURN'
+            return 0.0, 0.0
 
-            if 0.0 <= elapsed < self.escape_time and all(distance > self.front_threshold for distance in rear_vals):
-                ts.twist.linear.x = -self.linear_speed / 2
-            else:
-                turn_dir = 1 if left_avg > right_avg else -1
-                self.target_yaw = self.normalize_angle(self.current_yaw + turn_dir * self.escape_rotation_angle)
-                self.state = "TURN"
+        if min(left + right) > self.front_threshold:
+            return self.linear_speed, 0.0
 
-        else:
-            if front_min > self.front_threshold:
-                ts.twist.linear.x = self.linear_speed
-                ts.twist.angular.z = 0.0
-            else:
-                # Count turns near the same position, even if the front briefly clears.
-                if self.turn_position is None or math.dist(self.current_position, self.turn_position) >= 0.10:
-                    self.turn_position = self.current_position
-                    self.turn_count = 0
+        # Count avoidance turns while the robot remains near the same position.
+        if (
+            self.turn_position is None
+            or math.dist(self.turn_position, self.current_position) >= 0.10
+        ):
+            self.turn_position = self.current_position
+            self.turn_count = 0
 
-                if self.turn_count >= 2:
-                    self.state = "ESCAPE"
-                    self.escape_start = now
-                    self.turn_count = 0
-                    self.turn_position = None
-                else:
-                    self.state = "TURN"
-                    self.turn_count += 1
+        # 10 cm 이상 이동하면 앞에서 횟수를 초기화한다. 같은 자리에서 두 번 돌고 다시 막힐 때 탈출한다.
+        if self.turn_count >= 2:
+            self.state = 'ESCAPE'
+            self.escape_start = now
+            self.turn_count = 0
+            self.turn_position = None
+            return 0.0, 0.0
 
-                    turn_dir = 1 if left_avg > right_avg else -1
-                    self.target_yaw = self.normalize_angle(self.current_yaw + turn_dir * self.rotation_angle)
-
-                    ts.twist.linear.x = 0.0
-                    ts.twist.angular.z = self.angular_speed * turn_dir
-
-        self.cmd_pub.publish(ts)
-
-    def normalize_angle(self, angle):
-        return math.atan2(math.sin(angle), math.cos(angle))
+        self.turn_count += 1
+        self.state = 'TURN'
+        direction = choose_turn(left, right)
+        self.target_yaw = self.current_yaw + direction * self.rotation_angle
+        return 0.0, direction * self.angular_speed
 
 
-def main():
-    rclpy.init()
-    node = SimpleYawObstacleAvoider()
-    rclpy.spin(node)
-    node.destroy_node()
-    rclpy.shutdown()
+def main(args=None):
+    """Start the avoidance example with an escape state."""
+    run_node(SimpleEscape, args)
 
 
 if __name__ == '__main__':
