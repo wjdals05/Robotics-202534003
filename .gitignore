@@ -1,1 +1,17 @@
-fiinal_project/token.txt
+# 로컬 인증 정보와 실습 중 생성된 파이썬 캐시
+token.txt
+.env
+__pycache__/
+.pytest_cache/
+*.py[cod]
+
+# ESP-IDF가 설정과 네트워크 정보를 포함해 생성하는 파일
+/2026.12.12/firmware/esp32/build/
+/2026.12.12/firmware/esp32/managed_components/
+/2026.12.12/firmware/esp32/sdkconfig
+/2026.12.12/firmware/esp32/sdkconfig.old
+
+# 소스에서 다시 생성하는 ROS 2 작업공간
+**/colcon_ws/build/
+**/colcon_ws/install/
+**/colcon_ws/log/

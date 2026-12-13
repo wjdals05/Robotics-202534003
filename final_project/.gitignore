@@ -1,5 +1,6 @@
-robot_navigation/colcon_ws/build/
-robot_navigation/colcon_ws/install/
-robot_navigation/colcon_ws/log/
+# 실기에서 저장한 지도와 시연용 지도는 버전 관리 대상으로 남긴다.
+final_project_nav/colcon_ws/build/
+final_project_nav/colcon_ws/install/
+final_project_nav/colcon_ws/log/
 __pycache__/
 .pytest_cache/
