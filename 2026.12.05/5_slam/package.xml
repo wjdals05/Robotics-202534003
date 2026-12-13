@@ -13,6 +13,14 @@
   <depend>sensor_msgs</depend>
   <depend>nav_msgs</depend>
 
+  <exec_depend>3_LiDAR</exec_depend>
+  <exec_depend>6_gazebo</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>rviz2</exec_depend>
+  <exec_depend>slam_toolbox</exec_depend>
+  <exec_depend>turtlebot3_gazebo</exec_depend>
+
   <test_depend>ament_copyright</test_depend>
   <test_depend>ament_flake8</test_depend>
   <test_depend>ament_pep257</test_depend>

@@ -6,12 +6,14 @@ setup(
     name=package_name,
     version='0.0.0',
     packages=find_packages(exclude=['test']),
+    # ros2 launch는 설치된 share 폴더를 찾는다. 런치가 참조하는 파일도 함께 설치한다.
     data_files=[
         ('share/ament_index/resource_index/packages',
             ['resource/' + package_name]),
         ('share/' + package_name, ['package.xml']),
         ('share/' + package_name + '/launch',            # 수정
             ['launch/my_slam.launch.py']),
+        ('share/' + package_name + '/rviz', ['rviz/mapping.rviz']),
     ],
     install_requires=['setuptools'],
     zip_safe=True,
@@ -24,11 +26,11 @@ setup(
             'pytest',
         ],
     },
+    # ros2 run에서 쓰는 이름을 실제 파이썬 모듈의 main 함수와 연결한다.
     entry_points={
         'console_scripts': [
 
             'random_motion = 5_slam.random_motion:main',
-            'my_slam.launch = launch.my_slam.launch:main',
         ],
     },
 )
