@@ -1,4 +1,6 @@
+# a와 b는 Num 메시지다. 응답은 sum.my_num에서 읽는다.
+
 custom_interfaces/Num a
 custom_interfaces/Num b
 ---
-custom_interfaces/Num sum 
+custom_interfaces/Num sum

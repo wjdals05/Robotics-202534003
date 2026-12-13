@@ -1,5 +1,7 @@
-RobotPose current_pose
+# 구분선 위는 현재 자세와 이동 거리(m), 아래는 계산된 자세와 계산 성공 여부다.
+
+custom_interfaces/RobotPose current_pose
 float64 distance
 ---
-RobotPose result_pose
+custom_interfaces/RobotPose result_pose
 bool success
