@@ -143,3 +143,6 @@ void loop() {
 }
 ```
 
+## LED 실습 파일
+
+Arduino IDE에서 [Code.ino](Code/Code.ino)를 열고 Uno를 선택한다. D7의 LED가 1초 켜지고 1초 꺼지는지 확인한다.
