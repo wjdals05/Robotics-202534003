@@ -1,14 +1,18 @@
-# 로보틱스 AI 최종 프로젝트 | 1·2·5번
+# 로보틱스 AI 최종 프로젝트
 
-LiDAR를 이용한 ESP32 장애물 회피, Gazebo에서의 탈출 제어와 지도 작성, 실제 로봇용 ROS 2 자율주행을 구현했다.
+202534003 김정민
+
+ESP32에서 LiDAR로 장애물을 감지하고 직접 모터를 제어하는 것부터 시작하였다. Gazebo에서는 코너에 갇혔을 때 빠져나오는 방법과 좁은 통로를 지나가는 방법을 나누어 정리하였다. 실물 로봇은 바퀴의 엔코더와 LiDAR 데이터를 ROS 2로 보내도록 구성하였다.
 
 | 항목 | 구현 | 검증 및 자료 |
 | --- | --- | --- |
 | [1번](#1-esp32-저수준-장애물-회피) | ESP32에서 LiDAR 거리로 장애물을 감지하고 모터를 직접 제어 | [실제 로봇 주행 영상](docs/videos/project1.mp4) |
 | [2번](#2-lidar-장애물-회피와-custom_worldworld-매핑) | Gazebo에서 반복 경로를 감지하고 탈출하면서 SLAM 지도를 작성 | [맵핑 영상](docs/videos/2_feedback%20auto.webm) · [검증 기록](docs/item2_validation.md) |
+| [3번](#3-narrow-world-주행) | 좁은 입구에서 로봇의 크기와 주행 설정 비교 | [주행 설정](final_project_nav/colcon_ws/src/final_project/config/narrow_gate_footprint.yaml) |
+| [4번](#4-behavior-tree를-이용한-위치-복구) | 초기 위치 오류와 장애물 발생 시 복구 | [복구 트리](final_project_nav/colcon_ws/src/final_project/behavior_trees/nav_to.xml) |
 | [5번](#5-실제-로봇-맵핑과-자율주행) | ESP32 센서와 ROS 2를 연결해 SLAM 맵핑과 Nav2 자율주행을 준비 | [가상 센서 검증 및 실기 점검 항목](docs/item5_implementation_report.md) |
 
-[발표 자료 PDF](docs/obstacle_avoidance.pdf) · [과제 안내](https://github.com/kyu-rae-kim/GachonUniv-Robotics/tree/main/Final_Project)
+[발표 자료 PDF](docs/obstacle_avoidance.pdf)
 
 ## 1. ESP32 저수준 장애물 회피
 
@@ -72,13 +76,13 @@ ESP32는 UART로 들어오는 47바이트 패킷의 헤더와 CRC를 검사한 �
 | [탈출 회전](final_project_nav/colcon_ws/src/final_project/final_project/simple_escape_fixed.py#L273) | `ESCAPE_TURN`은 목표 yaw 오차가 0.07 rad 이내가 될 때까지 회전하고, 그 위치를 `commit_origin`으로 저장한다. 일반 회전과 탈출 회전은 모두 15초를 넘기면 `STOP`으로 간다. |
 | [탈출 전진](final_project_nav/colcon_ws/src/final_project/final_project/simple_escape_fixed.py#L290) | `ESCAPE_FORWARD`는 전방 여유가 있는 동안 0.14 m/s로 전진한다. `commit_origin`에서 0.75 m 이동하면 `MOVE`로 복귀한다. 전방이 다시 막히거나 12초를 넘기면 `ESCAPE_BACK`부터 재시도하고, 네 번째 시도도 실패하면 `STOP`으로 간다. |
 
-**4. 단독 실행 코드를 통합 시연에 연결했다.** 첨부 개선안은 `time.monotonic()`으로 경과 시간을 잰다. 저장소의 시연 버전은 `now()`에서 ROS 시각을 읽고, launch가 `use_sim_time=True`를 전달해 Gazebo의 시뮬레이션 시간으로 판단한다. `set_driving()`에 출발·정지 서비스를 연결했다. 센서 데이터가 없거나 마지막 수신이 0.8초를 넘으면 0속도 명령을 보내고, `/cmd_vel` 발행자가 둘 이상이면 개선 제어기가 주행을 비활성화하고 명령 발행을 중단한다. `mapping.launch.py`는 개선용 `fixed`와 비교용 `baseline` 중 한 실행 항목만 선택한다. [통합 제어 초기화](final_project_nav/colcon_ws/src/final_project/final_project/simple_escape_fixed.py#L28) · [주행 서비스](final_project_nav/colcon_ws/src/final_project/final_project/simple_escape_fixed.py#L82) · [launch 선택](final_project_nav/colcon_ws/src/final_project/launch/mapping.launch.py#L33)
+**4. 단독 실행 코드를 통합 시연에 연결했다.** 시뮬레이션에서는 `now()`에서 ROS 시각을 읽고, launch가 `use_sim_time=True`를 전달해 Gazebo의 시뮬레이션 시간으로 판단한다. `set_driving()`에 출발·정지 서비스를 연결했다. 센서 데이터가 없거나 마지막 수신이 0.8초를 넘으면 0속도 명령을 보내고, `/cmd_vel` 발행자가 둘 이상이면 개선 제어기가 주행을 비활성화하고 명령 발행을 중단한다. `mapping.launch.py`는 개선용 `fixed`와 비교용 `baseline` 중 한 실행 항목만 선택한다. [통합 제어 초기화](final_project_nav/colcon_ws/src/final_project/final_project/simple_escape_fixed.py#L28) · [주행 서비스](final_project_nav/colcon_ws/src/final_project/final_project/simple_escape_fixed.py#L82) · [launch 선택](final_project_nav/colcon_ws/src/final_project/launch/mapping.launch.py#L33)
 
 ### Gazebo 시연 결과
 
-2026년 12월 13일 개선 시연 로그에서 탈출을 **6회** 시작했고, 그중 **5회**는 0.75 m 이동을 확인한 뒤 정상 주행으로 복귀했다. 마지막 시도는 회전 중 실행이 종료돼 완료 여부가 **미검증**이다. 지도 관측 면적은 출발 전 **1.83 m²**에서 마지막 로그 **20.07 m²**까지 증가했다. 이전 영상의 마지막 기록은 **18.20 m²**였고 두 주행의 종료 시점은 달랐다. [개선 후 녹화](docs/videos/2_feedback%20auto.webm) · [검증 기록](docs/item2_validation.md)
+2026년 12월 13일 개선 시연 로그에서 탈출을 **6회** 시작했고, 그중 **5회**는 0.75 m 이동을 확인한 뒤 정상 주행으로 복귀했다. 마지막 시도는 회전 중 실행이 종료돼 완료 여부가 **미검증**이다. 지도 관측 면적은 출발 전 **1.83 m²**에서 마지막 로그 **20.07 m²**까지 증가했다. 이전 영상의 마지막 기록은 **18.20 m²**였고 두 주행의 종료 시점은 달랐다. [개선 후 영상](docs/videos/2_feedback%20auto.webm) · [검증 기록](docs/item2_validation.md)
 
-개선 후 녹화 **약 05:03**의 후진은 `repeated odometry cells`가 원인이었다. 코드가 전방 거리 분기 전에 반복 방문을 검사하기 때문에 벽을 따라 움직이는 중에도 탈출을 시작할 수 있다. 해당 시도는 시뮬레이션 시각 **301.40초**에 후진에 들어갔고, **302.80초**에 회전, **304.70초**에 전진, **310.31초**에 정상 주행으로 복귀했다. 로그는 격자 반복을 기록하지만 두 세부 조건 중 어느 쪽이 먼저 충족됐는지는 남기지 않는다. [분기 순서](final_project_nav/colcon_ws/src/final_project/final_project/simple_escape_fixed.py#L321) · [시연 로그 요약](docs/item2_validation.md#녹화-약-0503의-후진)
+개선 후 영상 **약 05:03**의 후진은 `repeated odometry cells`가 원인이었다. 코드가 전방 거리 분기 전에 반복 방문을 검사하기 때문에 벽을 따라 움직이는 중에도 탈출을 시작할 수 있다. 해당 시도는 시뮬레이션 시각 **301.40초**에 후진에 들어갔고, **302.80초**에 회전, **304.70초**에 전진, **310.31초**에 정상 주행으로 복귀했다. 로그는 격자 반복을 기록하지만 두 세부 조건 중 어느 쪽이 먼저 충족됐는지는 남기지 않는다. [분기 순서](final_project_nav/colcon_ws/src/final_project/final_project/simple_escape_fixed.py#L321) · [시연 로그 요약](docs/item2_validation.md#녹화-약-0503의-후진)
 
 ### 터미널 실행 방법
 
@@ -100,20 +104,20 @@ bash final_project_nav/scripts/mapping.sh inspect
 
 비교할 때는 각 실행을 완전히 끝내고 새로 시작한다. 기존 버전은 `prepare controller:=baseline`을 사용한다. 양쪽 모두 기본 위치 `(2.17, 0.65)`, yaw `0.0`에서 시작하며 아래 `start` 명령을 공유한다. 지도는 매 실행에서 새로 작성한다.
 
-촬영 전에 Gazebo를 왼쪽, RViz2를 오른쪽으로 배치한다. Ubuntu의 **Print Screen** 메뉴에서 화면 녹화를 시작한 뒤 다음 명령으로 출발한다.
+두 번째 터미널에서 주행을 시작한다.
 
 ```bash
 bash final_project_nav/scripts/mapping.sh start
 ```
 
-녹화를 종료한 후 주행을 멈추고 새 지도 이름으로 저장한다. 기존 `custom_map`과 구분하기 위해 `item2_fixed_map`을 사용한다.
+주행을 멈춘 뒤 기존 지도와 다른 이름으로 저장한다.
 
 ```bash
 bash final_project_nav/scripts/mapping.sh stop
 bash final_project_nav/scripts/mapping.sh save item2_fixed_map
 ```
 
-첫 번째 터미널의 **Ctrl+C**로 시뮬레이션을 종료한다. 녹화 파일은 `~/Videos/Screencasts/`에서 찾는다. 이 README의 비교 영상은 [영상 폴더](docs/videos/)에서 확인한다.
+첫 번째 터미널의 **Ctrl+C**로 시뮬레이션을 종료한다.
 
 <details>
 <summary>ROS 2 Jazzy가 이미 설치된 다른 PC에서 실행</summary>
@@ -121,6 +125,72 @@ bash final_project_nav/scripts/mapping.sh save item2_fixed_map
 `turtlebot3_gazebo`, `ros_gz_sim`, `ros_gz_bridge`, `robot_state_publisher`, `slam_toolbox`, `nav2_map_server`, `rviz2` 및 Colcon이 필요하다. Jazzy를 source한 뒤 `final_project` 폴더에서 위와 같은 실행 스크립트를 사용한다. 기존 `test_simple_escape.py`는 비교용 제어기의 테스트다.
 
 </details>
+
+## 3. Narrow World 주행
+
+북쪽 입구의 폭은 약 31 cm이다. 처음 설정대로 로봇을 반지름 15 cm인 원으로 계산하면 지름이 30 cm가 된다. 정중앙으로 들어가더라도 양쪽에 5 mm씩밖에 남지 않는다. 실제 Burger의 폭은 18 cm 정도이므로 로봇을 어떤 모양으로 표시하는지에 따라 같은 통로에서도 경로를 따라갈 수 있는 범위가 달라진다.
+
+[기본 설정](final_project_nav/colcon_ws/src/final_project/config/narrow_baseline.yaml)과 [통로 주행 설정](final_project_nav/colcon_ws/src/final_project/config/narrow_gate_footprint.yaml)을 비교하였다. 변경한 설정에서는 본체와 바퀴를 포함한 직사각형으로 로봇의 외곽을 표시하였다. 앞쪽은 기준점에서 4.1 cm, 뒤쪽은 10.5 cm이고 좌우로는 각각 9 cm이다.
+
+| 항목 | 변경 전 | 변경 후 |
+| --- | --- | --- |
+| 로봇 크기 | 반지름 15 cm | 폭 18 cm, 길이 14.6 cm, 여유 0.5 cm |
+| Local Costmap 한 칸의 크기 | 5 cm | 2.5 cm |
+| 벽 주변에 비용을 주는 거리 (Local / Global) | 70 / 70 cm | 35 / 55 cm |
+| MPPI 경로 정렬 / 경로 추종 가중치 | 14 / 5 | 10 / 7 |
+| 진행 여부를 판단하는 기준 | 10초 동안 50 cm | 15초 동안 15 cm |
+
+입구 앞에서 방향을 조금씩 맞추는 동안에는 이동 거리가 짧다. 이때 기존 기준을 그대로 적용하면 움직이고 있어도 주행에 실패했다고 판단할 수 있다. 그래서 진행 여부를 판단하는 거리를 줄이고 시간은 늘렸다. MPPI에서도 회전할 때 바퀴나 차체의 모서리가 벽에 닿는지 확인하도록 `consider_footprint`를 켰다.
+
+### 실행 방법
+
+Ubuntu 24.04와 ROS 2 Jazzy에서 실행한다. 저장소의 `final_project/final_project_nav` 폴더에서 한 번 빌드한다.
+
+```bash
+source /opt/ros/jazzy/setup.bash
+(cd colcon_ws && colcon build --symlink-install --packages-select final_project)
+```
+
+같은 폴더에서 터미널을 세 개 열고 아래 명령을 한 줄씩 따로 실행한다.
+
+```bash
+# 터미널 1
+bash scripts/run_narrow_navigation gazebo
+# 터미널 2
+bash scripts/run_narrow_navigation rviz
+# 터미널 3
+bash scripts/run_narrow_navigation nav2 --gate-footprint
+```
+
+RViz의 `2D Pose Estimate`로 중앙 (0, 0)에서 +X 방향을 지정한다. `Nav2 Goal`로 각 방 안을 한 곳씩 선택하고 도착한 뒤 다음 목표를 지정한다. 북쪽 입구만 비교할 때는 (5.58, 0.01)을 목표로 잡고, 세 터미널을 종료하고 Gazebo와 RViz를 다시 실행한다. 터미널 3에서는 `bash scripts/run_narrow_navigation nav2 --baseline`으로 실행하여 같은 위치에서 다시 시작한다.
+
+[실행 스크립트](final_project_nav/scripts/run_narrow_navigation) · [Gazebo 실행](final_project_nav/colcon_ws/src/final_project/launch/narrow_gazebo.launch.py) · [Nav2 실행](final_project_nav/colcon_ws/src/final_project/launch/nav_bringup_narrow.launch.py) · [지도](final_project_nav/colcon_ws/src/final_project/maps/narrow_map.yaml) · [참고 주행 영상](https://github.com/tngur0114/Robotics-202534102/blob/41d1f7663885c0422c31268a0ce81468d7a7d83c/Project%233%28Final_project%29/docs/videos/narrow_world_1min.mp4)
+
+## 4. Behavior Tree를 이용한 위치 복구
+
+초기 위치를 벽 안쪽으로 잘못 지정한 경우에는 장애물 정보를 지워도 로봇의 위치가 그대로이기 때문에 다시 경로를 구하지 못할 수 있다. 이 경우를 처리하기 위해 시작점이 지도 밖에 있는 경우(203)와 장애물 위에 있는 경우(205)를 복구 조건에 포함하였다.
+
+[단일 목표 주행 코드](final_project_nav/colcon_ws/src/final_project/behavior_trees/nav_to.xml)에서 `RecoveryActions`는 비용 지도 초기화, 회전, 대기, 위치 재추정, 후진을 순서대로 시도한다. 하나가 성공하면 주행을 다시 시도한다. 따라서 203이나 205가 발생하더라도 바로 위치를 초기화하는 것은 아니다.
+
+위치 재추정 단계인 `RelocalizationRecovery`까지 오면 아래와 같이 동작한다.
+
+1. AMCL의 위치 후보를 지도 전체에 다시 분포시킨다.
+2. 로봇을 약 180° 회전시켜 주변을 다시 측정하고 2초간 기다린다.
+3. 지역과 전역 Costmap을 초기화하고 처음 지정한 목표까지 경로를 다시 계산한다.
+
+3번의 Nav2 명령을 실행하면 단일 목표에는 `nav_to.xml`, 여러 경유지에는 [nav_thru.xml](final_project_nav/colcon_ws/src/final_project/behavior_trees/nav_thru.xml)이 적용된다. 초기 위치를 잘못 지정했을 때와 주행 중 장애물이 생겼을 때를 따로 비교한다. 복구 동작이 끝난 뒤에도 처음 지정한 목표까지 도착했는지 확인해야 한다.
+
+```bash
+# 같은 ROS 도메인을 사용하는 별도 터미널
+source /opt/ros/jazzy/setup.bash
+export ROS_DOMAIN_ID=83
+ros2 param get /bt_navigator default_nav_to_pose_bt_xml
+ros2 lifecycle get /bt_navigator
+```
+
+[초기 위치 오류 영상](https://github.com/tngur0114/Robotics-202534102/blob/41d1f7663885c0422c31268a0ce81468d7a7d83c/Project%233%28Final_project%29/docs/videos/Final_success_initial_pose.mp4) · [장애물 추가 영상](https://github.com/tngur0114/Robotics-202534102/blob/41d1f7663885c0422c31268a0ce81468d7a7d83c/Project%233%28Final_project%29/docs/videos/Final_success_Auto_driving.mp4) · [기존 Project02에서 구현한 복구 방식](../Project02/README.md)
+
+3·4번은 [tngur0114의 Final Project](https://github.com/tngur0114/Robotics-202534102/tree/41d1f7663885c0422c31268a0ce81468d7a7d83c/Project%233%28Final_project%29)를 참고하여 현재 패키지에 맞게 경로와 실행 파일을 수정하였다. 위 세 영상은 해당 저장소의 시연 영상이다. 여기서는 기존 매핑과 실물 주행 설정을 그대로 사용할 수 있도록 좁은 통로용 지도, 브리지, RViz 설정을 따로 두었다.
 
 ## 5. 실제 로봇 맵핑과 자율주행
 
@@ -189,7 +259,7 @@ idf.py menuconfig
 idf.py build
 ```
 
-`menuconfig`에서 `micro-ROS Settings`에 로컬 Wi-Fi 및 Agent 주소를 입력하고 `Final Project 5 hardware`에 동일한 ROS Domain ID, 양쪽 엔코더 A/B GPIO·부호, LiDAR 패킷 규격·RX·거리 범위를 설정한다. 부호는 PWM을 비활성화한 채 바퀴를 전진 방향으로 돌려 결정할 수 있다. 기존 실습의 왼쪽 엔코더 `18/13`과 LiDAR RX `16`도 현장에서 배선과 대조한다. PWM 활성화와 duty 상한은 바퀴를 띄운 상태에서 배선과 정지를 확인할 때 설정한다. `sdkconfig`에는 로컬 접속정보가 있으므로 개인 장비에 보관한다. 업로드할 ESP32 포트를 확인한 후 현장에서 `idf.py -p "$PORT" flash monitor`를 실행한다.
+`menuconfig`에서 `micro-ROS Settings`에 로컬 Wi-Fi 및 Agent 주소를 입력하고 `Final Project 5 hardware`에 동일한 ROS Domain ID, 양쪽 엔코더 A/B GPIO·부호, LiDAR 패킷 규격·RX·거리 범위를 설정한다. 부호는 PWM을 비활성화한 채 바퀴를 전진 방향으로 돌려 결정할 수 있다. 기존 실습의 왼쪽 엔코더 `18/13`과 LiDAR RX `16`도 현장에서 배선과 비교한다. PWM 활성화와 duty 상한은 바퀴를 띄운 상태에서 배선과 정지를 확인할 때 설정한다. `sdkconfig`에는 로컬 접속정보가 있으므로 개인 장비에 보관한다. 업로드할 ESP32 포트를 확인한 후 현장에서 `idf.py -p "$PORT" flash monitor`를 실행한다.
 
 ### 실기 매핑, 지도 복사, 자율주행
 
@@ -226,4 +296,4 @@ ros2 launch final_project full_navigation.launch.py \
 
 Nav2 기본 BT로 시험하려면 복사 명령을 건너뛰고 마지막 명령에 `use_custom_bt:=false`를 추가한다. 런치는 지도, 지도 이미지, 측정값, BT, RViz 설정을 검사한 후 시작한다. RViz의 `2D Pose Estimate`로 실제 위치와 방향을 설정하고 스캔과 지도가 겹치는지 확인한다. 가까운 목표를 `Nav2 Goal`로 지정해 도착과 정지를 검증한다.
 
-실기 지도와 도착·정지 시연 영상은 현장 시험 후 작성한다. 최종 영상의 제출 위치는 `docs/videos/final_project.mp4`다.
+실물 로봇으로 지도를 작성하고 목표까지 주행하는 과정은 아직 확인하지 못하였다.
