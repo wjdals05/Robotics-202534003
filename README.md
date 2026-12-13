@@ -1,9 +1,12 @@
-# Robotics-202534003
-kim Jeongmin
+# 로보틱스 AI
 
----
+202534003 김정민
 
-[Project02 · Nav2 경로 계획과 위치 추정 실패 복구](Project02/README.md)
+## 프로젝트
+
+- [Project 1. ESP32와 LiDAR를 이용한 장애물 회피](project1/README.md)
+- [Project 2. 경로 계획과 위치 추정 실패 시 복구](Project02/README.md)
+- [Final Project. 장애물 회피, 지도 작성, 좁은 통로 주행, 위치 복구와 실물 로봇 제어](final_project/README.md)
 
 ## 날짜별 실습
 
@@ -18,8 +21,6 @@ kim Jeongmin
 | [12/05](2026.12.05/README.md) | SLAM과 EKF | 지도 작성과 오도메트리 보정 |
 | [12/06](2026.12.06/README.md) | Nav2와 비용 지도 | 전역 경로, 지역 제어, 복구 트리 |
 | [12/12](2026.12.12/README.md) | ESP32와 micro-ROS | UDP Agent를 통한 양방향 통신 |
-
-[Project 1 · LiDAR 실물 주행](project1/README.md) · [최종 프로젝트 · 회피, 매핑과 실기 주행](final_project/README.md)
 
 ## 날짜별 ROS 2 패키지 빌드
 
