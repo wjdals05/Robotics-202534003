@@ -4,7 +4,7 @@
 
 ## 변경 사항
 
-아래 경로에서 **ROS 패키지**는 `robot_navigation/colcon_ws/src/final_project/`이고 **펌웨어**는 `robot_navigation/firmware/esp32/`이다.
+아래 경로에서 **ROS 패키지**는 `final_project_nav/colcon_ws/src/final_project/`이고 **펌웨어**는 `final_project_nav/firmware/esp32/`이다.
 
 | 파일 | 변경 전 | 변경 후 | 이유 | 검증 상태 |
 |---|---|---|---|---|
@@ -14,7 +14,7 @@
 | ROS 패키지 `config/nav2_params.yaml` | 실습용 Burger 설정 | 실기 TF, 저속 MPPI·Smoother, 두 costmap의 측정 footprint, Collision Monitor 최종 Twist | 실기에 맞게 위치 추정과 이동 명령 연결 | PASS, Jazzy lifecycle 및 토픽 연결. 실물 튜닝 NOT RUN |
 | ROS 패키지 `final_project/hardware_launch.py`, `launch/nav_bringup_final.launch.py`, `launch/full_navigation.launch.py` | 실기 자율주행 진입점 없음 | 실측·지도·BT·RViz 경로 검사 후 Nav2와 RViz 실행. 기본 BT는 인자로 명시해서 선택 | 한 명령으로 저장 지도 기반 주행 준비 | PASS, 가상 지도 및 기존 Project02 BT |
 | ROS 패키지 `setup.py`, `package.xml`, `test/test_encoder_odometry.py` | 회피 노드와 기존 리소스만 등록 | Odometry 실행 파일, URDF, 의존성, 계산 회귀 시험 추가 | 설치된 패키지에서 실행 검증 | PASS |
-| `robot_navigation/colcon_ws/rviz/hardware_config.rviz` | 2번용 매핑 화면 | Map, Scan, RobotModel, Odometry, TF, 계획 경로, costmap, 초기 위치와 목표 도구 구성 | 실기 TF·위치추정·경로 확인 | PASS, RViz 프로세스와 ROS 노드 시작. 아래 렌더링 제약 참고 |
+| `final_project_nav/colcon_ws/rviz/hardware_config.rviz` | 2번용 매핑 화면 | Map, Scan, RobotModel, Odometry, TF, 계획 경로, costmap, 초기 위치와 목표 도구 구성 | 실기 TF·위치추정·경로 확인 | PASS, RViz 프로세스와 ROS 노드 시작. 아래 렌더링 제약 참고 |
 | 펌웨어 `main/main.cpp` | 별도 실습에 Int32 통신, 좌측 엔코더, 모터 제어 | 양쪽 엔코더, LiDAR, UDP micro-ROS, 모터 watchdog을 독립 태스크와 큐로 통합 | 주행 명령과 센서 상태를 분리해 처리 | PASS, ESP32 빌드. 실기 NOT RUN |
 | 펌웨어 `main/lidar_scan.cpp`, `main/lidar_scan.hpp`, `test/test_lidar_scan.cpp` | UART 거리의 네 방향만 사용 | CRC, 전체 360개 각도 칸, 최소 커버리지, 누락 범위 NaN | SLAM과 장애물 검출에 전체 스캔 전달 | PASS, 호스트 C++ 시험. 실기 NOT RUN |
 | 펌웨어 `CMakeLists.txt`, `main/CMakeLists.txt`, `main/Kconfig.projbuild`, `main/idf_component.yml`, `dependencies.lock`, `sdkconfig.defaults`, `app-colcon.meta`, `.gitignore` | 최종 프로젝트 내 ESP-IDF 펌웨어 없음 | 기존 24.0.0 잠금 파일과 새 하드웨어 메뉴, UDP 기본값, XRCE reliable history 설정 | 접속정보와 보정값을 현장에서 넣어 재현 | 빌드 결과는 검증 표 참고 |
