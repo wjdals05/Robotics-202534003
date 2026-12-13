@@ -1,10 +1,6 @@
 # 로보틱스 AI 4주차 | 2026.12.05 (토)
 
-## 오늘 배운 내용
-
-- 점유 격자 지도에서 각 칸이 장애물일 확률을 베이즈 정리로 갱신하고, SLAM Toolbox로 만든 지도를 **PGM 이미지와 YAML 설정**으로 저장했다.
-- 저장한 지도에서 **AMCL**로 위치와 방향을 추정했다. RViz에서 초기 자세와 QoS를 설정하고, 대칭 구조·고속 회전·LiDAR 노이즈가 추정과 지도에 주는 영향을 살펴봤다.
-- **루프 클로저**가 누적 오차를 줄이는 방법을 배웠다. 커스텀 월드와 EKF 센서 융합을 다루고, 모델·브리지·SLAM 설정을 패키지 안에서 관리했다.
+SLAM Toolbox로 지도를 작성하고 PGM과 YAML 파일로 저장하였다. 이후 저장한 지도를 다시 불러와 RViz에서 초기 위치를 지정하고, LiDAR로 측정한 벽과 지도에 표시된 벽이 겹치는지 확인하였다. 바퀴가 미끄러졌을 때 생기는 오차를 줄이기 위해 오도메트리와 IMU를 같이 사용하는 방법도 배웠다.
 
 ---
 
@@ -18,7 +14,7 @@
 2. 장애물이 있을 때 반사가 검출될 확률을 0.80, 빈 칸에서 반사가 잘못 검출될 확률을 0.02라고 가정한다.
 3. 첫 반사를 검출하면 점유 확률은 `(0.80 × 0.50) / (0.80 × 0.50 + 0.02 × 0.50) ≈ 0.976`이다. 같은 칸에서 반사를 다시 관측하면 앞서 구한 0.976을 새 사전확률로 써서 약 0.999로 갱신한다.
 
-반사가 반복되는 곳은 장애물 쪽으로, 빔이 반복해서 통과하는 곳은 빈 공간 쪽으로 확신이 쌓인다. **보충** · 확률을 반복 갱신할 때 로그 오즈를 쓰면 관측의 영향을 덧셈으로 누적할 수 있다.
+반사가 반복되는 곳은 장애물 쪽으로, 빔이 반복해서 통과하는 곳은 빈 공간 쪽으로 확신이 쌓인다. 확률을 반복 갱신할 때 로그 오즈를 쓰면 관측의 영향을 덧셈으로 누적할 수 있다.
 
 ### 지도를 화면에 표시하는 세 가지 값
 
@@ -30,7 +26,6 @@
 
 수업에서는 두 임계값으로 분류하는 **Trinary** 방식을 사용했다. 지도의 분류 값과 저장된 PGM의 픽셀 밝기는 서로 대응한다. YAML의 `resolution`은 1픽셀이 몇 m인지, `origin: [x, y, yaw]`는 지도의 왼쪽 아래가 `map` 좌표계의 어디에 놓이는지 나타낸다.
 
-> **수업에서 강조한 점**  
 > 스캔 당시의 로봇 자세가 틀어지면 벽도 엉뚱한 위치에 그려진다. 주행 중 자세를 보정하고, 보정한 자세에 맞춰 새 스캔을 지도에 반영한다.
 
 ## 2. Gazebo에서 지도를 만들고 저장하기
@@ -66,7 +61,7 @@ ros2 run nav2_map_server map_saver_cli -f "$PWD/map/world_map"
 
 ### AMCL과 초기 자세
 
-오도메트리는 바퀴가 움직인 양으로 다음 자세를 빠르게 예측한다. 미끄러지거나 바퀴가 헛돌면 그 오차도 쌓인다. **AMCL**은 저장한 지도와 현재 LiDAR 스캔을 대조해 지도 기준에서 가능한 자세의 가중치를 갱신한다. 파티클 하나는 위치와 방향을 가진 후보 하나다.
+오도메트리는 바퀴가 움직인 양으로 다음 자세를 빠르게 예측한다. 미끄러지거나 바퀴가 헛돌면 그 오차도 쌓인다. **AMCL**은 저장한 지도와 현재 LiDAR 스캔을 비교해 지도 기준에서 가능한 자세의 가중치를 갱신한다. 파티클 하나는 위치와 방향을 가진 후보 하나다.
 
 - **ESS(유효 표본 수)**는 파티클의 정규화된 가중치가 얼마나 고르게 분포하는지 보여 준다. 식은 `1 / Σ(wᵢ²)`이다. 10개 중 하나의 가중치만 1이면 ESS는 1이고, 10개가 모두 0.1이면 10이다.
 - **MAP 추정**은 갱신한 후보 중 사후확률이 가장 높은 자세를 고르는 방법으로 살펴봤다. 같은 모양의 복도나 방에서는 틀린 후보에 파티클이 모일 수 있다. 지도에서 구별되는 모서리나 기둥을 보고, 초기 위치와 방향을 제대로 설정하는 것이 중요하다.
@@ -102,7 +97,7 @@ ros2 launch nav2_bringup bringup_launch.py \
 
 - **EKF(Extended Kalman Filter)**는 현재 추정 주변에서 비선형 모델을 국소적으로 선형화해 센서 관측을 합친다. 실습은 `30 Hz`로 갱신하도록 설정했다. `ekf.yaml`에서 바퀴의 XY 위치·선속도와 IMU의 Z축 각속도·X축 선가속도를 선택한다.
 - EKF를 사용하는 구성에서는 **`odom → base_footprint`**의 발행을 EKF에 맡긴다. Gazebo의 중복 TF를 꺼도 EKF 입력으로 쓸 원시 `/odom` 토픽과 `/imu`는 들어와야 한다. **`map → odom`**의 전역 보정은 매핑 중에는 SLAM Toolbox, 저장한 지도로 주행할 때는 AMCL이 맡는다.
-- 수업에서는 7번에서 EKF 연결을 다룬 뒤, 시간이 부족해 8번 묶음은 기본 SLAM으로 진행했다. 프로젝트의 8번 실행에는 `robot_localization`의 EKF가 포함돼 있으며, 회피 노드는 `/odometry/filtered`를 읽는다.
+- 8번 패키지에는 `robot_localization`의 EKF가 포함돼 있으며, 회피 노드는 `/odometry/filtered`를 읽는다.
 
 ```bash
 # Ubuntu Bash · 3번과 5~8번 패키지를 둔 워크스페이스의 루트
@@ -132,7 +127,6 @@ ros2 launch 8_custom_config custom_slam.launch.py
 - `get_package_share_directory()`로 설치된 패키지 위치를 얻고, 거기에 `launch/`와 `config/` 경로를 붙인다. 파일 이름을 바꾸면 그 파일을 호출하는 런치도 바꿔야 한다.
 - `setup.py`의 `data_files`에 실제로 사용할 파일을 등록한다. `glob('launch/*.launch.py')`는 런치 파일 목록을 만들며, 넓은 패턴은 백업 파일도 포함할 수 있다. 빌드 뒤 `source install/setup.bash`를 다시 실행하고, 실행 중인 런치가 어떤 YAML과 모델을 읽는지 확인한다.
 
-> **수업에서 강조한 점**  
 > 실습에 필요한 설정은 패키지 안에 넣어 함께 버전 관리한다. 시스템 설치 폴더의 설정만 바꾸면 다른 컴퓨터에서 같은 실행을 재현하기 어렵고, 업데이트할 때 수정 내용이 사라질 수 있다.
 
 ## 7. 수정한 파일과 설정값이 지도에 주는 변화
@@ -140,7 +134,7 @@ ros2 launch 8_custom_config custom_slam.launch.py
 ### LiDAR 노이즈와 지도 해상도
 
 ```bash
-sudo nano /opt/ros/jazzy/share/turtlebot3_gazebo/models/turtlebot3_burger/model.sdf
+nano 8_custom_config/models/turtlebot3_burger/model.sdf
 # GPU LiDAR의 noise → stddev: 0.01 → 0.3 m. 벽면 스캔 점이 더 넓게 퍼진다.
 # IMU의 gz_frame_id: imu_link 추가. ROS에서 수신한 IMU 메시지의 프레임을 지정한다.
 # EKF 실습에서 DiffDrive의 publish_odom_tf: false를 설정한다.
@@ -149,7 +143,7 @@ sudo nano /opt/ros/jazzy/share/turtlebot3_gazebo/models/turtlebot3_burger/model.
 `stddev: 0.3`은 수업 실험값이다. 8번 패키지에 저장된 값은 `0.01`이다.
 
 ```bash
-sudo nano /opt/ros/jazzy/share/slam_toolbox/config/mapper_params_online_async.yaml
+nano 8_custom_config/config/mapper_params_online_async.yaml
 # resolution: 0.05 → 0.10 → 0.01 m/cell 시험. 값이 작을수록 격자가 촘촘해진다.
 # minimum_time_interval: 0.5 → 0.1 s. 짧은 간격의 스캔도 처리할 수 있다.
 # minimum_travel_distance: 0.5 → 0.05 m. 더 짧게 움직여도 스캔을 반영할 수 있다.
@@ -168,12 +162,10 @@ nano 7_sensor_fusion/config/ekf.yaml
 # publish_tf: true. EKF가 odom → base_footprint를 발행한다.
 
 nano 8_custom_config/config/turtlebot3_burger_bridge.yaml
-# EKF를 쓰는 수정본에서 Gazebo의 tf 브리지 항목을 뺀다. odom과 imu는 EKF 입력으로 전달한다.
+# EKF가 TF를 발행하므로 Gazebo의 tf 브리지 항목을 뺀다. odom과 imu는 EKF 입력으로 전달한다.
 ```
 
 - `5_slam/launch/my_slam.launch.py` · Gazebo, SLAM, RViz, 탈출 주행을 한 번에 연다.
 - `6_gazebo/launch/my_world.launch.py` · `custom_world.world`를 연다. 월드를 바꾸면 지도도 해당 월드와 맞춘다.
 - `7_sensor_fusion/launch/sensor_fusion_slam.launch.py` · `ekf.yaml`을 읽는 EKF 노드를 추가했다. 이후 `setup.py`의 `comfig/ekf.yaml`을 `config/ekf.yaml`로 고쳤다.
-- `8_custom_config/launch/` · 월드·스폰·SLAM 런치를 연결했다. 이후 실행용 사본에서는 스폰과 SLAM이 패키지에 저장된 모델·브리지·YAML을 읽는다.
-
-
+- `8_custom_config/launch/` · 월드·스폰·SLAM 런치를 연결했다. 이때 스폰과 SLAM이 패키지에 저장된 모델·브리지·YAML을 읽는다.
