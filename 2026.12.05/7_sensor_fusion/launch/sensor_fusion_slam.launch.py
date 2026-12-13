@@ -1,85 +1,30 @@
-import os
-
 from launch import LaunchDescription
-from launch.actions import ExecuteProcess, IncludeLaunchDescription, SetEnvironmentVariable
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.substitutions import FindPackageShare
-from launch.substitutions import PathJoinSubstitution
-from launch_ros.actions import Node
 
 
 def generate_launch_description():
-
-    # 1. Burger 모델
-    set_model = SetEnvironmentVariable(
-        name='TURTLEBOT3_MODEL',
-        value='burger'
-    )
-
-    # 2. Turtlebot3 Gazebo
-    gazebo = IncludeLaunchDescription(
-        PythonLaunchDescriptionSource(
-            PathJoinSubstitution([
-                FindPackageShare('turtlebot3_gazebo'),
-                'launch',
-                'turtlebot3_world.launch.py'
-            ])
-        )
-    )
-  
-    from launch_ros.actions import Node
-    
-    ekf_config_path = PathJoinSubstitution([
-        FindPackageShare('7_sensor_fusion'),
-        'config',
-        'ekf.yaml'
-    ])
-
-    robot_localization_node = Node(
-         package='robot_localization',
-        executable='ekf_node',
-        name='ekf_filter_node',
-        output='screen',
-        parameters=[ekf_config_path],
-    )
-
-    # 3. SLAM Toolbox
-    slam_toolbox = IncludeLaunchDescription(
-        PythonLaunchDescriptionSource(
-            PathJoinSubstitution([
-                FindPackageShare('slam_toolbox'),
-                'launch',
-                'online_async_launch.py'
-            ])
-        )
-    )
-
-    # 4. RViz2 실행 (config 포함)
-    rviz = ExecuteProcess(
-        cmd=[
-            'rviz2',
-            '-d',
-            os.path.expanduser('~/.rviz2/example.rviz')
-        ],
-        output='screen'
-    )
-
-    # 5. 로봇 주행 노드 실행
-    navigate = ExecuteProcess(
-        cmd=[
-            'gnome-terminal', '--', 'bash', '-c',
-            'source ~/robot_navigation/colcon_ws/install/setup.bash; '
-            'ros2 run 3_LiDAR simple_escape; '
-            'exec bash'
-        ],
-        output='screen'
-    )
-
+    # 공통 월드와 SLAM은 8번 런치를 재사용한다. 7번의 ekf.yaml을 넘겨 센서 융합 결과를 비교한다.
     return LaunchDescription([
-        set_model,
-        gazebo,
-        robot_localization_node,
-        slam_toolbox,
-        rviz,
-        navigate,
+        DeclareLaunchArgument('drive', default_value='true'),
+        DeclareLaunchArgument('rviz', default_value='true'),
+        DeclareLaunchArgument('gui', default_value='true'),
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(PathJoinSubstitution([
+                FindPackageShare('8_custom_config'), 'launch', 'custom_slam.launch.py',
+            ])),
+            launch_arguments={
+                'ekf_params_file': PathJoinSubstitution([
+                    FindPackageShare('7_sensor_fusion'), 'config', 'ekf.yaml',
+                ]),
+                'world': PathJoinSubstitution([
+                    FindPackageShare('turtlebot3_gazebo'), 'worlds', 'turtlebot3_world.world',
+                ]),
+                'drive': LaunchConfiguration('drive'),
+                'rviz': LaunchConfiguration('rviz'),
+                'gui': LaunchConfiguration('gui'),
+            }.items(),
+        ),
     ])

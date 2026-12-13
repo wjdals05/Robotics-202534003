@@ -3,6 +3,7 @@ ekf_filter_node:
     # 1. 시스템 기본 주기 설정
     frequency: 30.0
     sensor_timeout: 0.1
+    # 평면 주행에서는 높이와 롤·피치를 고정한다. 센서별 배열은 위치, 자세, 선속도, 각속도, 가속도 순이다.
     two_d_mode: true
 
     # 2. 좌표계(TF) 설정
