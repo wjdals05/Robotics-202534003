@@ -1,56 +1,31 @@
+"""Launch the keyboard location exercise."""
+
+from os import environ
+from shutil import which
+
 from launch import LaunchDescription
-from launch.actions import ExecuteProcess, RegisterEventHandler
-from launch.event_handlers import OnProcessStart
+from launch.actions import DeclareLaunchArgument
+from launch.conditions import IfCondition
+from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
 
 
-def generate_launch_description(): #Don't fix the name of the function
-
-    publisher = ExecuteProcess(
-        cmd=[
-            'gnome-terminal', '--', 'bash', '-c',
-            'source ~/robot_navigation/colcon_ws/install/setup.bash; '
-            'ros2 run 1_pubsub publisher; '
-            'exec bash'
-        ],
-        output='screen'
-    )
-
-    processor = ExecuteProcess(
-        cmd=[
-            'gnome-terminal', '--', 'bash', '-c',
-            'source ~/robot_navigation/colcon_ws/install/setup.bash; '
-            'ros2 run 1_pubsub processor; '
-            'exec bash'
-        ],
-        output='screen'
-    )
-
-    subscriber = ExecuteProcess(
-        cmd=[
-            'gnome-terminal', '--', 'bash', '-c',
-            'source ~/robot_navigation/colcon_ws/install/setup.bash; '
-            'ros2 run 1_pubsub subscriber; '
-            'exec bash'
-        ],
-        output='screen'
-    )
-
-    
-
+def generate_launch_description():
+    """Start the coordinate nodes and open a keyboard terminal when available."""
+    # 키보드 입력에는 별도 터미널이 필요하다. 화면이 없으면 processor와 subscriber만 띄운다.
+    display = environ.get('DISPLAY') or environ.get('WAYLAND_DISPLAY')
+    keyboard_default = 'true' if display and which('gnome-terminal') else 'false'
     return LaunchDescription([
-        publisher,
-
-        RegisterEventHandler(
-            OnProcessStart(
-                target_action=publisher,
-                on_start=[processor]
-            )
+        DeclareLaunchArgument(
+            'keyboard', default_value=keyboard_default,
+            description='Open a GNOME Terminal for keyboard input',
         ),
-
-        RegisterEventHandler(
-            OnProcessStart(
-                target_action=processor,
-                on_start=[subscriber]
-            )
+        Node(package='1_pubsub', executable='processor', output='screen'),
+        Node(package='1_pubsub', executable='subscriber', output='screen'),
+        Node(
+            package='1_pubsub',
+            executable='publisher',
+            prefix='gnome-terminal --wait --',
+            condition=IfCondition(LaunchConfiguration('keyboard')),
         ),
     ])
