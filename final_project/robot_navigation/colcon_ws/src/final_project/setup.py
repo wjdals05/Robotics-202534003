@@ -13,10 +13,12 @@ setup(
         (share, ['package.xml']),
         (share + '/launch', glob('launch/*.launch.py')),
         (share + '/config', glob('config/*')),
+        (share + '/urdf', glob('urdf/*.urdf')),
     ],
     install_requires=['setuptools'],
     entry_points={'console_scripts': [
         'simple_escape = final_project.simple_escape:main',
         'simple_escape_fixed = final_project.simple_escape_fixed:main',
+        'odom_dynamic_tf = final_project.odom_dynamic_tf:main',
     ]},
 )
