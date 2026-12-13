@@ -150,6 +150,7 @@ bool fresh(int64_t sample_us, int64_t now_us, int64_t timeout_us)
     return sample_us > 0 && now_us >= sample_us && now_us - sample_us <= timeout_us;
 }
 
+// 마지막으로 전송에 성공한 틱과 스캔을 모두 확인한다. 명령만 새로 도착해도 센서가 오래됐으면 정지한다.
 bool sensors_ready(const DriveState &state, int64_t now_us)
 {
     return state.connected && fresh(state.ticks_us, now_us, SENSOR_TIMEOUT_US) &&
@@ -166,6 +167,7 @@ void motor_task(void *)
         const int64_t now_us = esp_timer_get_time();
         if (MOTORS_ENABLED && sensors_ready(state, now_us) &&
             fresh(state.command_us, now_us, CMD_TIMEOUT_US)) {
+            // 전진 성분에서 회전 성분을 빼면 왼쪽, 더하면 오른쪽이다. 같은 비율로 제한해 두 바퀴의 상대 세기를 유지한다.
             const float left_power = state.linear - state.angular;
             const float right_power = state.linear + state.angular;
             const float scale = std::max({1.0f, std::abs(left_power), std::abs(right_power)});
@@ -198,7 +200,7 @@ void cmd_vel_callback(const void *input)
 
 bool gpio_available(int pin)
 {
-    return GPIO_IS_VALID_GPIO(pin) && (pin < 6 || pin > 11) &&
+    return pin >= 0 && pin < GPIO_NUM_MAX && GPIO_IS_VALID_GPIO(pin) && (pin < 6 || pin > 11) &&
            std::find(MOTOR_GPIOS.begin(), MOTOR_GPIOS.end(), pin) == MOTOR_GPIOS.end();
 }
 
@@ -220,6 +222,7 @@ void encoder_isr(void *argument)
     auto &encoder = *static_cast<Encoder *>(argument);
     portENTER_CRITICAL_ISR(&encoder_mux);
     const uint8_t state = encoder_state(encoder);
+    // 이전 AB 두 비트와 현재 AB 두 비트로 전이표의 행과 열을 고른다. 두 비트가 동시에 바뀐 경우는 세지 않는다.
     encoder.count += transitions[(encoder.previous << 2) | state] * encoder.sign;
     encoder.previous = state;
     portEXIT_CRITICAL_ISR(&encoder_mux);
@@ -445,6 +448,7 @@ void publish_sensors(RosSession &ros, int64_t epoch_offset_ns)
     message.angle_increment = RAD_PER_DEG;
     message.scan_time = scan.scan_time;
     // Angle order is the reverse of the clockwise sensor acquisition order.
+    // 시계 방향으로 받은 스캔을 ROS 각도 순으로 뒤집었다. 배열에서 뒤쪽의 광선일수록 실제 측정 시각은 이르다.
     message.time_increment = -scan.scan_time / item5::SCAN_BINS;
     message.range_min = CONFIG_ITEM5_LIDAR_MIN_MM / 1000.0f;
     message.range_max = CONFIG_ITEM5_LIDAR_MAX_MM / 1000.0f;

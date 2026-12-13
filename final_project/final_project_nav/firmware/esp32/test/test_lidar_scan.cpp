@@ -37,11 +37,11 @@ Packet wire_packet(int start)
     packet[0] = 0x54;
     packet[1] = 0x2c;
     write_uint16(packet, 2, 3600);
-    write_uint16(packet, 4, start * 100);
-    write_uint16(packet, 42, (start + 11) % 360 * 100);
+    write_uint16(packet, 4, static_cast<uint16_t>(start * 100));
+    write_uint16(packet, 42, static_cast<uint16_t>((start + 11) % 360 * 100));
     for (int i = 0; i < 12; ++i) {
         const int angle = (start + i) % 360;
-        write_uint16(packet, 6 + 3 * i, angle == 32 ? 0 : 1000 + angle);
+        write_uint16(packet, 6 + 3 * i, static_cast<uint16_t>(angle == 32 ? 0 : 1000 + angle));
     }
     packet.back() = fixture_crc(packet);
     return packet;
@@ -67,6 +67,7 @@ int feed_sweeps(item5::ScanAssembler &assembler, item5::Scan &scan, bool skip_se
 
 int main()
 {
+    // 정상 패킷의 거리 한 비트를 바꿔 CRC로 손상을 검출하는지 확인한다.
     Packet corrupt = wire_packet(348);
     assert(item5::valid_packet(corrupt.data()));
     corrupt[6] ^= 0x01;

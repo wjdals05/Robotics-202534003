@@ -61,6 +61,7 @@ void ScanAssembler::add_point(float angle, uint16_t distance_mm)
 {
     // Clockwise packet angles become ROS angles from -359 degrees to zero.
     const auto raw_bin = std::min(359, static_cast<int>(std::lround(angle)));
+    // 센서의 시계 방향 각도를 반시계 방향으로 맞춘다. 0°는 배열의 마지막 원소, 90°는 269번이다.
     const std::size_t ros_bin = SCAN_BINS - 1 - raw_bin;
     if (!received_[ros_bin]) {
         received_[ros_bin] = true;
@@ -80,6 +81,7 @@ void ScanAssembler::add_point(float angle, uint16_t distance_mm)
 
 bool ScanAssembler::coverage_is_sufficient() const
 {
+    // 패킷을 받은 각도 수와 유효 거리 수를 구분한다. 한 구간이 통째로 빠지면 전체 개수가 많아도 제외한다.
     if (received_bins_ < MIN_RECEIVED_BINS || valid_bins_ < MIN_VALID_BINS) {
         return false;
     }
@@ -106,6 +108,7 @@ bool ScanAssembler::add_packet(const uint8_t *packet, int64_t receipt_us, Scan &
 
     bool completed = false;
     for (int i = 0; i < POINTS_PER_PACKET; ++i) {
+        // 한 프레임에 시작점과 끝점을 포함한 12개 측정점이 들어 있어 각도 간격은 11개다.
         const float offset = span * i / (POINTS_PER_PACKET - 1);
         float angle = start + offset;
         if (angle >= 360.0f) {

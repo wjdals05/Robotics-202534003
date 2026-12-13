@@ -20,6 +20,7 @@ bool valid_packet(const uint8_t *packet);
 class ScanAssembler {
 public:
     ScanAssembler(uint16_t min_mm, uint16_t max_mm);
+    // CRC 검사와 회전 경계 판정을 통과해 한 바퀴가 완성될 때만 true를 반환한다.
     bool add_packet(const uint8_t *packet, int64_t receipt_us, Scan &complete);
     void reset();
 
