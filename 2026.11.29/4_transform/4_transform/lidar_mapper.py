@@ -1,13 +1,14 @@
 from collections import deque
+
 import rclpy
-from rclpy.node import Node
 from rclpy.duration import Duration
 from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
+from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from rclpy.time import Time
 from sensor_msgs.msg import LaserScan
-from visualization_msgs.msg import Marker, MarkerArray
 import tf2_ros
+from visualization_msgs.msg import Marker, MarkerArray
 
 if __package__:
     from .tf_mapping import scan_points
@@ -35,12 +36,13 @@ class LidarMapper(Node):
             return
 
         try:
+            # 로봇이 이동 중이면 가장 최근 TF를 쓸 때 벽이 겹쳐 보인다. 스캔 시각의 센서 → odom 변환을 요청한다.
             transform = self.tf_buffer.lookup_transform(
-                "odom", msg.header.frame_id, Time.from_msg(msg.header.stamp),
+                'odom', msg.header.frame_id, Time.from_msg(msg.header.stamp),
                 timeout=Duration(seconds=0.1)
             )
         except tf2_ros.TransformException as e:
-            self.get_logger().warning(f"TF not ready: {e}", throttle_duration_sec=2.0)
+            self.get_logger().warning(f'TF not ready: {e}', throttle_duration_sec=2.0)
             return
 
         points = [p for _, p in scan_points(msg, transform)]
@@ -54,9 +56,9 @@ class LidarMapper(Node):
         for i, p in enumerate(self.points):
 
             marker = Marker()
-            marker.header.frame_id = "odom"
+            marker.header.frame_id = 'odom'
             marker.header.stamp = stamp
-            marker.ns = "lidar_points"
+            marker.ns = 'lidar_points'
             marker.id = i
             marker.type = Marker.SPHERE
             marker.action = Marker.ADD
@@ -83,6 +85,7 @@ class LidarMapper(Node):
 def main():
     rclpy.init()
     node = LidarMapper()
+    # 스캔 콜백이 TF를 기다리는 동안 다른 스레드에서 변환 메시지를 수신할 수 있게 한다.
     executor = MultiThreadedExecutor(num_threads=2)
     executor.add_node(node)
     try:

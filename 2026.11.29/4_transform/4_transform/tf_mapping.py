@@ -27,6 +27,7 @@ def scan_points(msg: LaserScan, transform):
         if not math.isfinite(distance) or not msg.range_min <= distance <= msg.range_max:
             continue
 
+        # 극좌표 (r, θ)를 센서 기준의 (r cos θ, r sin θ)로 바꾼 뒤 같은 시각의 TF로 옮긴다.
         angle = msg.angle_min + i * msg.angle_increment
         point.point.x = distance * math.cos(angle)
         point.point.y = distance * math.sin(angle)
@@ -46,6 +47,7 @@ class TFMapping(Node):
 
         self.tf_buffer = tf2_ros.Buffer(node=self)
         self.tf_listener = tf2_ros.TransformListener(self.tf_buffer, self)
+        # 최근 2,000개 점만 남겨 메모리 사용량을 제한한다. RViz의 점 흔적은 점유 확률을 갱신한 격자 지도와 다르다.
         self.points = deque(maxlen=2000)
         self.marker_pub = None
         if show_markers:

@@ -1,9 +1,11 @@
+from geometry_msgs.msg import PointStamped
 import rclpy
+from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.time import Time
-from geometry_msgs.msg import PointStamped
 from tf2_geometry_msgs import do_transform_point
 import tf2_ros
+
 
 class TFListener(Node):
     def __init__(self):
@@ -17,8 +19,6 @@ class TFListener(Node):
     def lookup_tf(self):
         point = PointStamped()
         point.header.frame_id = 'hello_base_link'
-        # point.header.frame_id = 'hello_laser'
-        # point.header.frame_id = 'hello_base_link'
         stamp = Time()
         point.header.stamp = stamp.to_msg()
         point.point.x = 0.0
@@ -26,20 +26,32 @@ class TFListener(Node):
         point.point.z = 0.0
 
         try:
-            transform = self.tf_buffer.lookup_transform('hello_laser', point.header.frame_id, stamp)
+            # lookup_transform의 첫 인자는 목표 좌표계다. 차체 원점을 라이다에서 보면 (-0.2, -0.3, -1.0) m다.
+            transform = self.tf_buffer.lookup_transform(
+                'hello_laser', point.header.frame_id, stamp,
+            )
             transformed = do_transform_point(point, transform)
 
-            self.get_logger().info(f"TF point: x={transformed.point.x:.2f}, y={transformed.point.y:.2f}, z={transformed.point.z:.2f}")
+            self.get_logger().info(
+                f'TF point: x={transformed.point.x:.2f}, '
+                f'y={transformed.point.y:.2f}, z={transformed.point.z:.2f}',
+            )
 
         except tf2_ros.TransformException as e:
-            self.get_logger().warn(f"TF not ready: {e}")
+            self.get_logger().warning(f'TF not ready: {e}')
 
-def main():
-    rclpy.init()
+
+def main(args=None):
+    rclpy.init(args=args)
     node = TFListener()
-    rclpy.spin(node)
-    node.destroy_node()
-    rclpy.shutdown()
+    try:
+        rclpy.spin(node)
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
+    finally:
+        node.destroy_node()
+        rclpy.try_shutdown()
+
 
 if __name__ == '__main__':
     main()

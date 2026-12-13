@@ -22,6 +22,7 @@ setup(
             'pytest',
         ],
     },
+    # ros2 run에서 쓰는 이름을 실제 파이썬 모듈의 main 함수와 연결한다.
     entry_points={
         'console_scripts': [
                 'tf_dynamic = 4_transform.tf_dynamic:main',
