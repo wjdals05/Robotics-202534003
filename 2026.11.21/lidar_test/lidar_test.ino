@@ -1,133 +1,102 @@
-/*
- * Back  :    0°
- * Left  :   90°
- * Front :  180°
- * Right :  270°
-*/
+#include <Arduino.h>
 
-/*
- * Byte 0       : Header (0x54)
- * Byte 1       : VerLen (0x2C)
- * Byte 2~3     : 회전 속도
- * Byte 4~5     : 시작 각도
- * Byte 6~41    : 거리 측정값 12개
- *                각 측정점 = 3 byte
- *                distance 2 byte + confidence 1 byte
- * Byte 42~43   : 끝 각도
- * Byte 44~45   : timestamp
- * Byte 46      : CRC
-*/
+const int LIDAR_RX = 16;
+const size_t PACKET_SIZE = 47;
+uint8_t packet[PACKET_SIZE];
+size_t bytesRead = 0;
+uint16_t distances[360] = {};
+uint16_t completedDistances[360] = {};
+int nextPrint = 361;
+float previousAngle = -1.0f;
+bool scanStarted = false;
 
-
-#define LIDAR_RX 16
-
-uint8_t packet[47];
-uint16_t distances[360] = {0};
-
-float previousAngle = -1.0;
-
-
-// LiDAR가 low byte, high byte 순서로 보낸 2바이트를 하나의 16비트 정수로 합친다
-uint16_t readUInt16(uint8_t low, uint8_t high) {
-    return low | (high << 8);
+uint16_t readUInt16(size_t index) {
+    // UART 패킷에서는 하위 바이트가 먼저 온다. IMU의 I²C 레지스터 순서와 반대다.
+    return uint16_t(packet[index] | (uint16_t(packet[index + 1]) << 8));
 }
 
-
-// 0~359도에 저장된 거리값을 모두 출력한다
-void printAllDistances() {
-    for (int degree = 0; degree < 360; degree++) {
-        Serial.print(degree);
-        Serial.print(" deg : ");
-        Serial.print(distances[degree]);
-        Serial.println(" mm");
-    }
-
-    Serial.println("----------------");
-}
-
-
-void setup() {
-    Serial.begin(115200);  // 시리얼 모니터
-    Serial2.begin(230400, SERIAL_8N1, LIDAR_RX, -1);  // LiDAR -> RX 시리얼 통신 (TX 사용안함)
-}
-
-
-void loop() {
-    if (!Serial2.available()) {
-        return;
-    }
-
-    // packet의 첫 byte는 항상 0x54
-    if (Serial2.read() != 0x54) {
-        return;
-    }
-
-    // 두 번째 byte가 들어올 때까지 기다린다
-    while (!Serial2.available()) {
-    }
-
-    // 두 번째 byte가 0x2C인지 확인
-    if (Serial2.read() != 0x2C) {
-        return;
-    }
-
-    packet[0] = 0x54;
-    packet[1] = 0x2C;
-
-    // header 2바이트를 제외한 나머지 packet 데이터를 읽는다
-    for (int i = 2; i < 47; i++) {
-        while (!Serial2.available()) {
+uint8_t packetCrc() {
+    uint8_t crc = 0;
+    for (size_t i = 0; i < PACKET_SIZE - 1; i++) {
+        crc ^= packet[i];
+        for (int bit = 0; bit < 8; bit++) {
+            crc = uint8_t((crc & 0x80) ? (crc << 1) ^ 0x4D : crc << 1);
         }
-
-        packet[i] = Serial2.read();
     }
+    return crc;
+}
 
-    // 시작 각도와 끝 각도는 각각 2바이트
-    uint16_t startRaw = readUInt16(packet[4], packet[5]);
-    uint16_t endRaw = readUInt16(packet[42], packet[43]);
+void printNextDistance() {
+    if (nextPrint > 360) return;
 
-    // 각도값은 0.01도 단위로 들어오므로 100으로 나눈다
-    float startAngle = startRaw / 100.0;
-    float endAngle = endRaw / 100.0;
-
-    if (endAngle < startAngle) {
-        endAngle += 360.0;
+    char line[32];
+    int length;
+    if (nextPrint == 360) {
+        length = snprintf(line, sizeof(line), "----------------\n");
+    } else {
+        length = snprintf(line, sizeof(line), "%d deg : %u mm\n",
+                          nextPrint, unsigned(completedDistances[nextPrint]));
     }
+    if (Serial.availableForWrite() >= length) {
+        Serial.write(reinterpret_cast<const uint8_t *>(line), length);
+        nextPrint++;
+    }
+}
 
-    // 한 packet에는 12개 측정점이 있으므로 시작점과 끝점 사이를 11구간으로 나눈다
-    float angleStep = (endAngle - startAngle) / 11.0;
+void processPacket() {
+    const float start = readUInt16(4) / 100.0f;
+    float end = readUInt16(42) / 100.0f;
+    if (start >= 360.0f || end >= 360.0f) return;
+    if (end < start) end += 360.0f;
+    if (end <= start || end - start > 30.0f) return;
 
+    // 첫 점과 마지막 점을 포함한 12점 사이에는 11개 간격이 있다. 359°에서 1°까지는 2° 차이다.
+    const float step = (end - start) / 11.0f;
     for (int i = 0; i < 12; i++) {
-        // 각 측정점은 distance 2바이트 + confidence 1바이트로 구성
-        int index = 6 + i * 3;
+        float angle = start + step * i;
+        if (angle >= 360.0f) angle -= 360.0f;
 
-        // 거리값 2바이트를 mm 단위 정수로 변환
-        uint16_t distance = readUInt16(packet[index], packet[index + 1]);
-
-        // 현재 측정점이 어느 각도에 해당하는지 계산
-        float angle = startAngle + angleStep * i;
-
-        if (angle >= 360.0) {
-            angle -= 360.0;
+        // 한 바퀴가 끝날 때만 출력하고 이전 바퀴의 거리값은 비운다.
+        if (previousAngle > 300.0f && angle < 60.0f) {
+            // 시리얼 출력이 끝났을 때 새 스캔을 복사한다.
+            if (scanStarted && nextPrint > 360) {
+                memcpy(completedDistances, distances, sizeof(distances));
+                nextPrint = 0;
+            }
+            for (uint16_t &distance : distances) distance = 0;
+            scanStarted = true;
         }
+        previousAngle = angle;
 
-        // 360도에서 0도로 넘어오면 한 바퀴 완료로 보고 전체 거리값 출력
-        if (previousAngle > 300.0 && angle < 60.0) {
-            printAllDistances();
-        }
-
-        // float 각도를 가장 가까운 정수 각도로 반올림
-        int degree = (int)(angle + 0.5);
-
-        if (degree >= 360) {
-            degree = 0;
-        }
-
-        // 0은 유효하지 않은 거리값으로 보고 저장하지 않는다
-        if (distance > 0) {
+        const uint16_t distance = readUInt16(6 + 3 * i);
+        if (scanStarted && distance != 0) {
+            const int degree = int(angle + 0.5f) % 360;
             distances[degree] = distance;
         }
-
-        previousAngle = angle;
     }
+}
+
+void setup() {
+    Serial.begin(115200);
+    Serial2.setRxBufferSize(4096);
+    Serial2.begin(230400, SERIAL_8N1, LIDAR_RX, -1);
+}
+
+void loop() {
+    while (Serial2.available() > 0) {
+        const uint8_t value = uint8_t(Serial2.read());
+        if (bytesRead == 0 && value != 0x54) continue;
+        if (bytesRead == 1 && value != 0x2C) {
+            bytesRead = value == 0x54 ? 1 : 0;
+            continue;
+        }
+
+        packet[bytesRead++] = value;
+        if (bytesRead == PACKET_SIZE) {
+            bytesRead = 0;
+            // 손상된 패킷의 거리를 스캔에 섞지 않도록 앞 46바이트로 계산한 CRC를 마지막 바이트와 비교한다.
+            if (packetCrc() == packet[PACKET_SIZE - 1]) processPacket();
+        }
+    }
+    printNextDistance();
 }

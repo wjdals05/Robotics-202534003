@@ -103,3 +103,9 @@ rqt_graph                            # 노드와 토픽의 연결을 그림으�
 - **토픽과 서비스 비교**: 속도는 토픽에 계속 보내고, 특정 좌표로 한 번 옮길 때는 `/turtle1/teleport_absolute` 서비스를 호출한다. `ros2 topic info -v /turtle1/cmd_vel`로는 연결된 노드와 QoS를 확인한다.
 - **colcon 워크스페이스**: `src/`에 패키지를 만들고 한 단계 위인 워크스페이스에서 `colcon build`를 실행한다. `build/`는 빌드 중간 파일, `install/`은 설치 결과, `log/`는 기록이다. 빌드 후 `source install/setup.bash`로 현재 터미널에 적용한다.
 - **직접 만든 Talker와 Listener**: Python 패키지의 `setup.py`에서 `console_scripts`에 실행 이름과 `main` 함수를 연결한다. Talker는 타이머 콜백에서 `msg.data`를 채워 발행하고, Listener는 구독 콜백에서 받은 값을 출력한다. `rclpy.spin()`이 타이머와 수신 콜백을 처리한다.
+
+## 센서와 토픽 실습 실행
+
+WEMOS D1 R32에서 [IMU](imu_test/imu_test.ino)와 [LiDAR](lidar_test/lidar_test.ino)를 따로 올린다. 시리얼 모니터는 모두 115200 baud로 맞춘다. LiDAR와 보드 사이의 UART는 230400 baud다.
+
+Ubuntu에서 빌드 후 두 터미널에서 각각 `ros2 run pubsub_intro talker`와 `ros2 run pubsub_intro listener`를 실행한다. `/demo_topic`에서 같은 문자열이 보이면 된다.
