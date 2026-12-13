@@ -22,9 +22,10 @@ setup(
             'pytest',
         ],
     },
+    # ros2 run에서 쓰는 이름을 실제 파이썬 모듈의 main 함수와 연결한다.
     entry_points={
         'console_scripts': [
-            'talker = pubsub_intro.talker:main',   # 수정
+            'talker = pubsub_intro.talker:main',
             'listener = pubsub_intro.listener:main'
         ],
     },
