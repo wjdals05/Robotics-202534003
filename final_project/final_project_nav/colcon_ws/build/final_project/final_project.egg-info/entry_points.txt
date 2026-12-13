@@ -1,0 +1,4 @@
+[console_scripts]
+odom_dynamic_tf = final_project.odom_dynamic_tf:main
+simple_escape = final_project.simple_escape:main
+simple_escape_fixed = final_project.simple_escape_fixed:main

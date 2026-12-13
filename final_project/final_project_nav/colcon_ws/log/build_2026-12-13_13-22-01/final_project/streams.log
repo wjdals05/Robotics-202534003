@@ -1,0 +1,19 @@
+[0.624s] Invoking command in '/home/edu45/final_project_nav/colcon_ws/build/final_project': DEBUGINFOD_URLS=https://debuginfod.ubuntu.com PYTHONPATH=/home/edu45/final_project_nav/colcon_ws/build/final_project/prefix_override:/usr/lib/python3/dist-packages/colcon_core/task/python/colcon_distutils_commands:/home/edu45/final_project_nav/colcon_ws/install/final_project/lib/python3.12/site-packages:${PYTHONPATH} /usr/bin/python3 -W ignore:setup.py install is deprecated -W ignore:easy_install command is deprecated setup.py develop --editable --build-directory /home/edu45/final_project_nav/colcon_ws/build/final_project/build --no-deps symlink_data
+[0.810s] running develop
+[0.917s] running egg_info
+[0.927s] writing final_project.egg-info/PKG-INFO
+[0.927s] writing dependency_links to final_project.egg-info/dependency_links.txt
+[0.927s] writing entry points to final_project.egg-info/entry_points.txt
+[0.927s] writing requirements to final_project.egg-info/requires.txt
+[0.927s] writing top-level names to final_project.egg-info/top_level.txt
+[0.947s] reading manifest file 'final_project.egg-info/SOURCES.txt'
+[0.947s] writing manifest file 'final_project.egg-info/SOURCES.txt'
+[0.958s] running build_ext
+[0.958s] Creating /home/edu45/final_project_nav/colcon_ws/install/final_project/lib/python3.12/site-packages/final-project.egg-link (link to .)
+[0.958s] Installing odom_dynamic_tf script to /home/edu45/final_project_nav/colcon_ws/install/final_project/lib/final_project
+[0.958s] Installing simple_escape script to /home/edu45/final_project_nav/colcon_ws/install/final_project/lib/final_project
+[0.958s] Installing simple_escape_fixed script to /home/edu45/final_project_nav/colcon_ws/install/final_project/lib/final_project
+[0.958s] 
+[0.958s] Installed /home/edu45/final_project_nav/colcon_ws/build/final_project
+[0.958s] running symlink_data
+[0.975s] Invoked command in '/home/edu45/final_project_nav/colcon_ws/build/final_project' returned '0': DEBUGINFOD_URLS=https://debuginfod.ubuntu.com PYTHONPATH=/home/edu45/final_project_nav/colcon_ws/build/final_project/prefix_override:/usr/lib/python3/dist-packages/colcon_core/task/python/colcon_distutils_commands:/home/edu45/final_project_nav/colcon_ws/install/final_project/lib/python3.12/site-packages:${PYTHONPATH} /usr/bin/python3 -W ignore:setup.py install is deprecated -W ignore:easy_install command is deprecated setup.py develop --editable --build-directory /home/edu45/final_project_nav/colcon_ws/build/final_project/build --no-deps symlink_data
