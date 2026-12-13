@@ -16,7 +16,7 @@ from lifecycle_msgs.msg import Transition
 
 def generate_launch_description():
     autostart = LaunchConfiguration('autostart')
-    use_lifecycle_manager = LaunchConfiguration("use_lifecycle_manager")
+    use_lifecycle_manager = LaunchConfiguration('use_lifecycle_manager')
     use_sim_time = LaunchConfiguration('use_sim_time')
     slam_params_file = LaunchConfiguration('slam_params_file')
 
@@ -33,7 +33,7 @@ def generate_launch_description():
         description='Use simulation/Gazebo clock')
     declare_slam_params_file_cmd = DeclareLaunchArgument(
         'slam_params_file',
-        default_value=os.path.join(get_package_share_directory('&_custom_config'), 
+        default_value=os.path.join(get_package_share_directory('8_custom_config'),
                                    'config', 'mapper_params_online_async.yaml'),
         description='Full path to the ROS2 parameters file to use for the slam_toolbox node')
 
@@ -52,6 +52,7 @@ def generate_launch_description():
         namespace=''
     )
 
+    # Lifecycle 노드는 설정을 읽어 inactive가 된 뒤 활성화한다. 관리자 사용 시에는 관리자가 전이를 담당한다.
     configure_event = EmitEvent(
         event=ChangeState(
           lifecycle_node_matcher=matches_action(start_async_slam_toolbox_node),
@@ -63,10 +64,10 @@ def generate_launch_description():
     activate_event = RegisterEventHandler(
         OnStateTransition(
             target_lifecycle_node=start_async_slam_toolbox_node,
-            start_state="configuring",
-            goal_state="inactive",
+            start_state='configuring',
+            goal_state='inactive',
             entities=[
-                LogInfo(msg="[LifecycleLaunch] Slamtoolbox node is activating."),
+                LogInfo(msg='[LifecycleLaunch] Slamtoolbox node is activating.'),
                 EmitEvent(event=ChangeState(
                     lifecycle_node_matcher=matches_action(start_async_slam_toolbox_node),
                     transition_id=Transition.TRANSITION_ACTIVATE
@@ -83,7 +84,7 @@ def generate_launch_description():
     ld.add_action(declare_use_sim_time_argument)
     ld.add_action(declare_slam_params_file_cmd)
     ld.add_action(start_async_slam_toolbox_node)
-    ld.add_action(configure_event)
     ld.add_action(activate_event)
+    ld.add_action(configure_event)
 
     return ld

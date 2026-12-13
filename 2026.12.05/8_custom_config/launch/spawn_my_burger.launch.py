@@ -22,15 +22,12 @@ from launch_ros.actions import Node
 
 
 def generate_launch_description():
-    # Get the urdf file
-    TURTLEBOT3_MODEL = os.environ['TURTLEBOT3_MODEL']
-    model_folder = 'turtlebot3_' + TURTLEBOT3_MODEL
-    urdf_path = os.path.join(
-        get_package_share_directory('&_custom_config'),
-        'models',
-        model_folder,
-        'model.sdf'
-    )
+    package_share = get_package_share_directory('8_custom_config')
+    world = LaunchConfiguration('gazebo_world_name')
+    # 이 모델의 /cmd_vel은 시각을 포함한 TwistStamped다. EKF와 변환이 겹치지 않게 바퀴 TF는 전달하지 않는다.
+    clock_topic = ['/world/', world, '/clock']
+    model_folder = 'turtlebot3_burger'
+    model_path = os.path.join(package_share, 'models', model_folder, 'model.sdf')
 
     # Launch configuration variables specific to simulation
     x_pose = LaunchConfiguration('x_pose', default='0.0')
@@ -39,57 +36,48 @@ def generate_launch_description():
     # Declare the launch arguments
     declare_x_position_cmd = DeclareLaunchArgument(
         'x_pose', default_value='0.0',
-        description='Specify namespace of the robot')
+        description='X coordinate of the robot in the Gazebo world')
 
     declare_y_position_cmd = DeclareLaunchArgument(
         'y_pose', default_value='0.0',
-        description='Specify namespace of the robot')
+        description='Y coordinate of the robot in the Gazebo world')
 
+    # -x, -y는 월드 좌표(m), -Y는 수직축 주위의 초기 회전각(rad)이다.
     start_gazebo_ros_spawner_cmd = Node(
         package='ros_gz_sim',
         executable='create',
         arguments=[
-            '-name', TURTLEBOT3_MODEL,
-            '-file', urdf_path,
+            '-world', world,
+            '-name', 'burger',
+            '-file', model_path,
             '-x', x_pose,
             '-y', y_pose,
-            '-z', '0.01'
+            '-z', '0.01',
+            '-Y', LaunchConfiguration('yaw'),
         ],
         output='screen',
     )
 
     bridge_params = os.path.join(
-        get_package_share_directory('turtlebot3_gazebo'),
-        'params',
-        model_folder+'_bridge.yaml'
+        package_share,
+        'config',
+        f'{model_folder}_bridge.yaml',
     )
 
     start_gazebo_ros_bridge_cmd = Node(
         package='ros_gz_bridge',
         executable='parameter_bridge',
-        arguments=[
-            '--ros-args',
-            '-p',
-            f'config_file:={bridge_params}',
-        ],
+        parameters=[{'config_file': bridge_params}],
+        arguments=[[*clock_topic, '@rosgraph_msgs/msg/Clock[gz.msgs.Clock']],
+        remappings=[(clock_topic, '/clock')],
         output='screen',
     )
 
-    start_gazebo_ros_image_bridge_cmd = Node(
-        package='ros_gz_image',
-        executable='image_bridge',
-        arguments=['/camera/image_raw'],
-        output='screen',
-    )
-    ld = LaunchDescription()
-
-    # Declare the launch options
-    ld.add_action(declare_x_position_cmd)
-    ld.add_action(declare_y_position_cmd)
-
-    # Add any conditioned actions
-    ld.add_action(start_gazebo_ros_spawner_cmd)
-    ld.add_action(start_gazebo_ros_bridge_cmd)
-    ld.add_action(start_gazebo_ros_image_bridge_cmd) if TURTLEBOT3_MODEL != 'burger' else None
-
-    return ld
+    return LaunchDescription([
+        declare_x_position_cmd,
+        declare_y_position_cmd,
+        DeclareLaunchArgument('yaw', default_value='0.0'),
+        DeclareLaunchArgument('gazebo_world_name', default_value='dqn'),
+        start_gazebo_ros_spawner_cmd,
+        start_gazebo_ros_bridge_cmd,
+    ])
