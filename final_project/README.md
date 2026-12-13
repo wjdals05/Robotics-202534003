@@ -2,7 +2,7 @@
 
 1번에서는 ESP32가 LiDAR 측정값으로 바퀴를 제어한다. 2번에서는 Gazebo의 `custom_world.world`에서 반복 경로를 감지하고 탈출을 시도하며, SLAM Toolbox로 지도를 작성한다.
 
-[발표 자료 PDF](docs/obstacle_avoidance.pdf) · [1번 주행 영상](docs/videos/project1.mp4) · [2번 FSM 그림](docs/images/item2_fixed_fsm.png) · [과제 안내](https://github.com/kyu-rae-kim/GachonUniv-Robotics/tree/main/Final_Project)
+[발표 자료 PDF](docs/obstacle_avoidance.pdf) · [1번 주행 영상](docs/videos/project1.mp4) · [2번 매핑 영상](docs/videos/2_feedback%20auto.webm) · [과제 안내](https://github.com/kyu-rae-kim/GachonUniv-Robotics/tree/main/Final_Project)
 
 ## 1. ESP32 저수준 장애물 회피
 
@@ -35,44 +35,44 @@ ESP32는 UART로 들어오는 47바이트 패킷의 헤더와 CRC를 검사한 �
 
 실물 시연에는 ESP32용 Arduino 보드 패키지와 원래 로봇의 모터 드라이버, 2D LiDAR가 필요하다. Arduino IDE에서 `project1_demo6.ino`를 연다. 핀 배열과 센서 방향은 해당 실물 로봇 기준이다.
 
-## 2. 반복 회피에서 벗어나며 custom_world.world 맵핑하기
+## 2. LiDAR 장애물 회피와 custom_world.world 매핑
 
-[개선 주행 코드](robot_navigation/colcon_ws/src/final_project/final_project/simple_escape_fixed.py) · [비교용 기존 코드](robot_navigation/colcon_ws/src/final_project/final_project/simple_escape.py) · [통합 launch](robot_navigation/colcon_ws/src/final_project/launch/mapping.launch.py) · [Gazebo 월드](robot_navigation/colcon_ws/src/final_project/worlds/custom_world.world) · [검증 기록](docs/item2_validation.md)
+개선 제어기는 LiDAR `/scan`과 오도메트리 `/odom`으로 `/cmd_vel`을 계산한다. SLAM Toolbox는 Gazebo에서 받은 스캔과 좌표 변환으로 지도를 만들고, RViz2에서 `/map`을 확인한다. 지도 관측 면적은 로그에 기록하며 주행 판단에는 스캔과 오도메트리를 사용한다.
 
-기존 제어기는 기준 위치에서 0.10 m 이상 이동하면 회전 횟수를 초기화했다. 왼쪽 통로를 오가는 것처럼 회피 한 번보다 큰 경로는 이 조건으로 감지하기 어렵다. 개선 제어기는 오도메트리 위치를 0.45 m 격자로 기록해 반복 방문을 감지한다. 탈출 방향을 고를 때 LiDAR 여유 거리와 예상 이동 경로의 방문 횟수를 함께 점수에 넣는다. 주행 결정에는 `/scan`과 `/odom`을 사용한다. SLAM Toolbox가 발행하는 `/map`은 RViz2 표시와 로그의 관측 면적 계산에 사용한다.
+### 비교한 코드
 
-### FSM의 상태와 전이
-
-![일반 회피와 탈출 후진, 회전, 전진의 전이를 나타낸 FSM](docs/images/item2_fixed_fsm.png)
-
-| 상태 | 동작과 전이 조건 |
+| 버전 | 구현 내용 |
 | --- | --- |
-| `MOVE` | 전방 ±30°가 0.30 m보다 멀면 주행한다. 전방 0.55 m 이내에서는 0.09 m/s, 더 멀면 0.17 m/s다. 장애물이 가까우면 회피 후보를 고르고 `TURN`으로 간다. 약 8초 동안 변위 0.18 m 미만, 반복 방문 감지, 0.18 m 안에서 회전 두 번 후 재차 막힘, 회피 후보 없음 중 하나면 `ESCAPE_BACK`으로 간다. 반복 방문이 원인일 때는 직전 탈출 이후 7초 간격을 둔다. |
-| `TURN` | 선택한 방향으로 최대 0.60 rad/s로 돈다. yaw 오차가 0.07 rad 이내면 `MOVE`로 돌아간다. 회전에 15초를 넘기면 `STOP`으로 간다. |
-| `ESCAPE_BACK` | 후방 ±30°가 0.32 m보다 멀 때 0.10 m/s로 최대 1.4초 및 0.16 m 조건 내에서 후진한다. 후진을 마치거나 건너뛰면 방향을 골라 `ESCAPE_TURN`으로 간다. 1~3회째에 후보가 없으면 120° 회전해 다시 확인한다. 4회째에 후보가 없으면 `STOP`으로 간다. |
-| `ESCAPE_TURN` | 탈출 방향으로 회전한다. yaw 오차가 0.07 rad 이내면 현재 위치를 기록하고 `ESCAPE_FORWARD`로 간다. 15초를 넘기면 `STOP`으로 간다. |
-| `ESCAPE_FORWARD` | 전방 여유가 있으면 0.14 m/s로 전진한다. 회전 종료 위치에서 변위가 0.75 m에 도달하면 `MOVE`로 복귀한다. 막히거나 12초를 넘기면 `ESCAPE_BACK`으로 재시도하고, 4회째 실패하면 `STOP`으로 간다. |
-| `STOP` | 속도 0을 유지한다. 원인을 확인하고 `mapping.sh stop`, `mapping.sh start` 순으로 새 주행을 시작한다. |
+| [수업 원본 `3_LiDAR/simple_escape.py`](../2026.11.28/3_LiDAR/3_LiDAR/simple_escape.py#L47) | 스캔 콜백에서 전방 거리를 검사한다. 같은 기준 위치에서 두 번 회전한 뒤 다시 막히면 후진과 150° 회전을 시도한다. |
+| [기존 시연 `simple_escape.py`](robot_navigation/colcon_ws/src/final_project/final_project/simple_escape.py#L93) | 기존 알고리즘을 `avoid()`, `turn()`, `escape()`로 나누고, 시연용 출발·정지 서비스와 지도 면적 로그를 붙였다. 회피 횟수와 회전 각도 기준을 유지해 개선 주행의 비교 대상으로 쓸 수 있다. |
+| [최종 시연 `simple_escape_fixed.py`](robot_navigation/colcon_ws/src/final_project/final_project/simple_escape_fixed.py) | 반복 방문과 정체 감지, 후보 방향 평가, 회전 후 이동 검증을 추가했다. 단독 실행 개선안의 핵심 로직을 가져와 통합 시연용 ROS 시각, 출발·정지 서비스, 발행자 충돌 검사와 로그를 연결했다. |
 
-데이터가 없거나 마지막 수신 후 0.8초를 넘으면 현재 상태에서 속도 0을 발행한다. 시간 기준은 Gazebo의 `/clock`을 사용하는 ROS 시각이다. `READY`는 출발 서비스 대기 또는 수동 정지를 뜻하는 로그다.
+### 기존 코드에서 실패한 지점과 설계 변경
 
-### 코드 리뷰
+**1. 짧은 거리의 회전 카운터만으로는 반복 경로를 감지하기 어려웠다.** 기존 `avoid()`는 전방이 다시 막힐 때 현재 위치가 첫 회피 기준점에서 **0.10 m 이상** 떨어져 있으면 회전 횟수를 0으로 초기화한다. 왼쪽 상단 모서리와 보라색 가로 장애물 사이를 오가는 주행에서는 회피 사이에 그만큼 이동할 수 있다. 이전 영상에서는 초반에 지도가 늘었지만, 이 구간을 여러 번 지난 뒤부터 관측 면적이 거의 늘지 않았다. [기존 회전 카운터](robot_navigation/colcon_ws/src/final_project/final_project/simple_escape.py#L118) · [개선 전 영상](docs/videos/2_Local%20minima.webm)
 
-| 구현 | 판단 근거 |
+개선본의 `odom_cb()`는 직전 위치 표본에서 **0.22 m 이상** 이동했을 때 새 표본을 기록한다. `cell()`로 좌표를 **0.45 m 격자**에 대응시키고 셀이 바뀔 때만 방문 횟수를 센다. 한 셀을 **3회 이상** 방문하거나, 최근 최대 24개 셀 방문 중 **10개 이상**의 기록이 있고 재방문 비율이 **75% 이상**이면 `loop_pending`을 설정한다. `tick()`은 이전 탈출 시점에서 7초 이상 지났을 때 이 표시를 처리한다. 최근 약 8초 동안 기록한 위치가 현재 위치에서 모두 0.18 m 미만이면 별도로 정체를 판정한다. 근거리 회전 카운터도 유지하되, 기준점 초기화 거리는 0.18 m로 바꿨다. [격자 변환](robot_navigation/colcon_ws/src/final_project/final_project/simple_escape_fixed.py#L22) · [방문 이력 갱신](robot_navigation/colcon_ws/src/final_project/final_project/simple_escape_fixed.py#L137) · [정체와 반복 방문 분기](robot_navigation/colcon_ws/src/final_project/final_project/simple_escape_fixed.py#L302)
+
+**2. 고정 인덱스와 고정 회전각을 스캔 기반 후보 평가로 바꿨다.** 기존 코드는 0°에서 시작하는 360개 표본을 전제로 전방의 좌우 거리 평균을 비교한다. 회전 방향이 정해지면 일반 회피는 **30°**, 탈출 회전은 **150°**를 사용해서, 그 방향의 다음 구간을 이전에 몇 번 방문했는지 반영하지 못했다. [기존 스캔 처리](robot_navigation/colcon_ws/src/final_project/final_project/simple_escape.py#L93) · [기존 탈출 회전](robot_navigation/colcon_ws/src/final_project/final_project/simple_escape.py#L146)
+
+개선본의 `sector()`는 `angle_min + i × angle_increment`로 표본 각도를 계산한다. 전후방 구간의 유효 표본이 80% 미만이면 거리 0으로 처리한다. `choose_heading()`은 **15° 간격**으로 방향을 평가하고, 후보 주변 ±25°의 최솟값이 **0.38 m 미만**이면 제외한다. 후보 방향의 0.45·0.80·1.20 m 앞에서 여유 거리 안에 드는 셀의 방문 횟수 `n`을 읽고, `1/(1+n)`의 평균을 방문 점수로 사용한다. 탈출 때에는 이 점수의 가중치를 **2.3**, 일반 회피 때에는 **0.7**로 적용한다. 예를 들어 다른 조건이 같으면 방문 이력이 없는 셀이 네 번 방문한 셀보다 높은 점수를 받는다. [스캔 구간 계산](robot_navigation/colcon_ws/src/final_project/final_project/simple_escape_fixed.py#L158) · [후보 방향 점수](robot_navigation/colcon_ws/src/final_project/final_project/simple_escape_fixed.py#L176)
+
+**3. 탈출 성공을 회전 완료에서 실제 이동으로 바꿨다.** 기존 `escape()`는 후진을 마치면 `TURN`으로 넘기고, `turn()`은 목표 yaw에 닿는 시점에 `MOVE`로 돌아간다. 개선본은 후진, 회전, 전진을 각각 처리한다. 이 구분으로 각 단계의 중단 조건과 이동 성공을 로그에서 따로 확인할 수 있다. [기존 회전 완료 처리](robot_navigation/colcon_ws/src/final_project/final_project/simple_escape.py#L137)
+
+| 개선 코드의 동작 | 전이 및 종료 조건 |
 | --- | --- |
-| [`odom_cb`](robot_navigation/colcon_ws/src/final_project/final_project/simple_escape_fixed.py#L137) | 0.22 m 이상 이동할 때 위치를 표본으로 잡고 셀이 바뀌면 방문을 기록한다. 셀 한 곳에 세 번 들어가거나, 최근 최대 24개 기록 중 10개 이상이 쌓인 상태에서 재방문 비율이 75% 이상이면 반복 후보로 표시한다. |
-| [`sector`](robot_navigation/colcon_ws/src/final_project/final_project/simple_escape_fixed.py#L158) | 스캔 각도를 직접 사용하고 섹터의 최소 거리를 비교한다. 센서 측정 범위 안의 값과 유효한 최대 측정 범위를 사용한다. 유효 샘플 비율이 80% 미만이면 해당 구간을 막힌 것으로 취급한다. |
-| [`choose_heading`](robot_navigation/colcon_ws/src/final_project/final_project/simple_escape_fixed.py#L176) | 후보를 15° 간격으로 검사한다. 후보 주변 ±25°의 여유가 0.38 m 미만이면 제외하고, 0.45·0.80·1.20 m 앞에서 아직 방문이 적은 셀에 점수를 더 준다. |
-| [`begin_escape`](robot_navigation/colcon_ws/src/final_project/final_project/simple_escape_fixed.py#L203) | 새 시도를 기록하고 좌우 동점 우선순위를 바꾼다. 누적 방문 횟수는 다음 후보에도 사용한다. |
-| [`tick`](robot_navigation/colcon_ws/src/final_project/final_project/simple_escape_fixed.py#L217) | 10 Hz로 상태를 갱신한다. `/cmd_vel` 발행자가 둘 이상 발견되면 개선 제어기의 주행을 비활성화한다. launch는 `fixed` 또는 `baseline` 하나만 실행한다. |
+| 일반 회피 | `MOVE`에서 전방 ±30°의 최솟값이 0.30 m를 넘으면 전진한다. 전방이 막히고 후보가 있으면 `TURN`에서 회전한다. 목표 yaw 오차가 0.07 rad 이내면 `MOVE`로 돌아간다. |
+| [탈출 후진](robot_navigation/colcon_ws/src/final_project/final_project/simple_escape_fixed.py#L235) | `ESCAPE_BACK`에서 후방이 0.32 m보다 넓고 진입점에서 0.16 m 미만 떨어졌을 때 최대 1.4초 동안 0.10 m/s로 후진한다. 조건을 벗어나면 회전 후보를 평가한다. 후보가 없으면 1~3회째에는 120° 회전을 시도하고, 4회째에는 정지한다. |
+| [탈출 회전](robot_navigation/colcon_ws/src/final_project/final_project/simple_escape_fixed.py#L255) | `ESCAPE_TURN`은 목표 yaw 오차가 0.07 rad 이내가 될 때까지 회전하고, 그 위치를 `commit_origin`으로 저장한다. 일반 회전과 탈출 회전은 모두 15초를 넘기면 `STOP`으로 간다. |
+| [탈출 전진](robot_navigation/colcon_ws/src/final_project/final_project/simple_escape_fixed.py#L272) | `ESCAPE_FORWARD`는 전방 여유가 있는 동안 0.14 m/s로 전진한다. `commit_origin`에서 0.75 m 이동하면 `MOVE`로 복귀한다. 전방이 다시 막히거나 12초를 넘기면 `ESCAPE_BACK`부터 재시도하고, 네 번째 시도도 실패하면 `STOP`으로 간다. |
 
-### 비교 주행 현황
+**4. 단독 실행 코드를 통합 시연에 연결했다.** 첨부 개선안은 `time.monotonic()`으로 경과 시간을 잰다. 저장소의 시연 버전은 `now()`에서 ROS 시각을 읽고, launch가 `use_sim_time=True`를 전달해 Gazebo의 시뮬레이션 시간으로 판단한다. `set_driving()`에 출발·정지 서비스를 연결했다. 센서 데이터가 없거나 마지막 수신이 0.8초를 넘으면 0속도 명령을 보내고, `/cmd_vel` 발행자가 둘 이상이면 개선 제어기가 주행을 비활성화하고 명령 발행을 중단한다. `mapping.launch.py`는 개선용 `fixed`와 비교용 `baseline` 중 한 실행 항목만 선택한다. [통합 제어 초기화](robot_navigation/colcon_ws/src/final_project/final_project/simple_escape_fixed.py#L27) · [주행 서비스](robot_navigation/colcon_ws/src/final_project/final_project/simple_escape_fixed.py#L81) · [launch 선택](robot_navigation/colcon_ws/src/final_project/launch/mapping.launch.py#L32)
 
-기존 녹화의 60·95·125·155초 구간에서 로봇이 화면 왼쪽 상단 모서리와 보라색 가로 장애물 사이를 반복 방문했다. 같은 주행 로그에서 관측 면적은 주행 시작 후 약 59초의 **18.12 m²**에서 약 168초의 **18.20 m²**까지 0.08 m² 증가했고, 탈출 시도는 총 4회였다. 아래 지도는 이전 실행에서 저장한 참고 자료다.
+### 실제 주행 결과
 
-![이전 주행의 Gazebo 배치와 RViz2 지도](docs/images/mapping_result.png)
+2026년 12월 13일 개선 시연 로그에서 탈출을 **6회** 시작했고, 그중 **5회**는 0.75 m 이동을 확인한 뒤 정상 주행으로 복귀했다. 마지막 시도는 회전 중 실행이 종료돼 완료 여부가 **미검증**이다. 지도 관측 면적은 출발 전 **1.83 m²**에서 마지막 로그 **20.07 m²**까지 증가했다. 이전 영상의 마지막 기록은 **18.20 m²**였고 두 주행의 종료 시점은 달랐다. [개선 후 녹화](docs/videos/2_feedback%20auto.webm) · [검증 기록](docs/item2_validation.md)
 
-개선 코드는 Jazzy 빌드와 모의 센서 FSM 검사까지 통과했다. 개선 코드의 **실제 반복 구간 탈출, 지도 갱신, Gazebo·RViz2 동시 화면, 최종 영상은 미검증**이다. 로그의 0.75 m 도달은 내부 복귀 조건이다. 시연에서는 왼쪽 반복 구간에서 벗어난 뒤 새 구역의 지도가 채워지는지 따로 확인한다.
+개선 후 녹화 **약 05:03**의 후진은 `repeated odometry cells`가 원인이었다. 코드가 전방 거리 분기 전에 반복 방문을 검사하기 때문에 벽을 따라 움직이는 중에도 탈출을 시작할 수 있다. 해당 시도는 시뮬레이션 시각 **301.40초**에 후진에 들어갔고, **302.80초**에 회전, **304.70초**에 전진, **310.31초**에 정상 주행으로 복귀했다. 로그는 격자 반복을 기록하지만 두 세부 조건 중 어느 쪽이 먼저 충족됐는지는 남기지 않는다. [분기 순서](robot_navigation/colcon_ws/src/final_project/final_project/simple_escape_fixed.py#L302) · [시연 로그 요약](docs/item2_validation.md#녹화-약-0503의-후진)
 
 ## 터미널 실행 방법
 
@@ -107,7 +107,7 @@ bash robot_navigation/scripts/mapping.sh stop
 bash robot_navigation/scripts/mapping.sh save item2_fixed_map
 ```
 
-첫 번째 터미널의 **Ctrl+C**로 시뮬레이션을 종료한다. 녹화 파일은 `~/Videos/Screencasts/`에서 찾는다. 시연이 확인된 클립을 MP4로 변환하고 재생을 확인한 뒤 [영상 폴더](docs/videos/)에 `obstacle_avoider_mapping.mp4`로 저장한다.
+첫 번째 터미널의 **Ctrl+C**로 시뮬레이션을 종료한다. 녹화 파일은 `~/Videos/Screencasts/`에서 찾는다. 이 README의 비교 영상은 [영상 폴더](docs/videos/)에서 확인한다.
 
 <details>
 <summary>ROS 2 Jazzy가 이미 설치된 다른 PC에서 실행</summary>
